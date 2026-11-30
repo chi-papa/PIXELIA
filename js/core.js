@@ -1,8 +1,9 @@
 /**
  * ============================================================
- * ThumbStudio v2.0 Microkernel Core (PIXELIA / Font Awesome対応)
+ * ThumbStudio v2.0 Microkernel Core (PIXELIA / Step 1 完全版)
  * - 四隅ハンドルでのテキストサイズ連動リサイズ対応
  * - 上下左右の辺ハンドル（ボックス枠のみ調整）追加
+ * - イラレ風 Alt＋ドラッグ複製（誤クリック複製防止＆Altメニュー抑制）
  * ============================================================
  */
 const ThumbStudio = (() => {
@@ -364,18 +365,6 @@ const ThumbStudio = (() => {
         state.selectedIds = [hit.id];
       }
 
-      // Alt+ドラッグでその場複製
-      if (e.altKey) {
-        const copies = [];
-        for (const o of getSelectedObjects()) {
-          if (o.locked) continue;
-          const c = { ...o, id: uid() };
-          state.objects.push(c);
-          copies.push(c.id);
-        }
-        if (copies.length) state.selectedIds = copies;
-      }
-
       updateAllUI();
       const movable = getSelectedObjects().filter(o => !o.locked);
       if (movable.length) {
@@ -383,6 +372,9 @@ const ThumbStudio = (() => {
           mode: 'move',
           startX: pos.x,
           startY: pos.y,
+          moved: false,
+          altClonePending: e.altKey,
+          altCloned: false,
           items: movable.map(o => ({ obj: o, origX: o.x, origY: o.y }))
         };
       }
@@ -418,6 +410,28 @@ const ThumbStudio = (() => {
     if (dragState.mode === 'move') {
       let dx = pos.x - dragState.startX;
       let dy = pos.y - dragState.startY;
+
+      // 実際に2px以上動いた瞬間にイラレ風 Alt＋ドラッグ複製を実行
+      if (!dragState.moved && (Math.abs(dx) > 2 / state.zoom || Math.abs(dy) > 2 / state.zoom)) {
+        dragState.moved = true;
+        if ((dragState.altClonePending || e.altKey) && !dragState.altCloned) {
+          const copies = [];
+          const newItems = [];
+          for (const it of dragState.items) {
+            const c = { ...it.obj, id: uid(), name: (it.obj.name || it.obj.type) + ' コピー' };
+            state.objects.push(c);
+            copies.push(c.id);
+            newItems.push({ obj: c, origX: it.origX, origY: it.origY });
+          }
+          if (copies.length) {
+            state.selectedIds = copies;
+            dragState.items = newItems;
+            dragState.altCloned = true;
+            renderLayers();
+          }
+        }
+      }
+
       if (e.shiftKey) {
         if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0;
       }
@@ -511,12 +525,13 @@ const ThumbStudio = (() => {
       updateAllUI();
       return;
     }
-    const changed = ['move', 'resize', 'rotate'].includes(dragState.mode);
+    const changed = (dragState.mode === 'move' && dragState.moved) || ['resize', 'rotate'].includes(dragState.mode);
     state.guides.x = null;
     state.guides.y = null;
     dragState = null;
     if (changed) {
       pushHistory();
+      renderLayers();
       renderProperties();
       renderContextBar();
     }
@@ -592,6 +607,13 @@ const ThumbStudio = (() => {
   window.addEventListener('keydown', (e) => {
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
 
+    // WindowsでAltキー押下時にブラウザメニューへフォーカスが奪われるのを防止
+    if (e.key === 'Alt') {
+      e.preventDefault();
+      vpCanvas.style.cursor = 'copy';
+      return;
+    }
+
     if (e.code === 'Space' && !isSpaceDown) {
       e.preventDefault();
       isSpaceDown = true;
@@ -639,6 +661,9 @@ const ThumbStudio = (() => {
   });
 
   window.addEventListener('keyup', (e) => {
+    if (e.key === 'Alt') {
+      vpCanvas.style.cursor = '';
+    }
     if (e.code === 'Space') {
       e.preventDefault();
       isSpaceDown = false;
