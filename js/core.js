@@ -1,9 +1,8 @@
 /**
  * ============================================================
- * ThumbStudio v2.0 Microkernel Core (PIXELIA / Step 1 完全版)
- * - 四隅ハンドルでのテキストサイズ連動リサイズ対応
- * - 上下左右の辺ハンドル（ボックス枠のみ調整）追加
- * - イラレ風 Alt＋ドラッグ複製（誤クリック複製防止＆Altメニュー抑制）
+ * ThumbStudio v2.0 Microkernel Core (PIXELIA / Step 2 完全版)
+ * - Step 1: 四隅テキスト連動リサイズ / 辺ハンドル / Alt＋ドラッグ複製
+ * - Step 2: グループ化(Ctrl+G / Ctrl+Shift+G) / 右クリックからのクリッピングマスク
  * ============================================================
  */
 const ThumbStudio = (() => {
@@ -43,8 +42,26 @@ const ThumbStudio = (() => {
   let isSpaceDown = false;
 
   const uid = () => 'obj_' + Math.random().toString(36).slice(2, 9);
+  const gid = () => 'grp_' + Math.random().toString(36).slice(2, 8);
   const getSelectedObjects = () => state.objects.filter(o => state.selectedIds.includes(o.id));
   const getSelected = () => getSelectedObjects()[0] || null;
+
+  // グループ連動で選択IDを展開
+  function expandGroupSelection(ids) {
+    const idSet = new Set(ids);
+    const groupIds = new Set();
+    for (const o of state.objects) {
+      if (idSet.has(o.id) && o.groupId) groupIds.add(o.groupId);
+    }
+    if (groupIds.size > 0) {
+      for (const o of state.objects) {
+        if (o.groupId && groupIds.has(o.groupId) && o.visible) {
+          idSet.add(o.id);
+        }
+      }
+    }
+    return Array.from(idSet);
+  }
 
   // --- 座標変換（スクリーン ⇔ アートボード） ---
   function screenToWorld(clientX, clientY) {
@@ -105,11 +122,85 @@ const ThumbStudio = (() => {
     updateAllUI();
   }
 
-  // --- オブジェクト単体描画（回転・影・不透明度を共通処理） ---
+  // --- クリッピングパス構築（シェイプ・パス・角丸矩形に対応） ---
+  function buildClipPath(ctx, maskObj) {
+    const { x, y, w, h } = maskObj;
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+
+    ctx.save();
+    if (maskObj.rotation) {
+      ctx.translate(cx, cy);
+      ctx.rotate((maskObj.rotation * Math.PI) / 180);
+      ctx.translate(-cx, -cy);
+    }
+
+    ctx.beginPath();
+    const shape = maskObj.shape || maskObj.shapeType || '';
+
+    if (maskObj.type === 'path' && Array.isArray(maskObj.points) && maskObj.points.length >= 2) {
+      maskObj.points.forEach((pt, idx) => {
+        const px = x + pt.x * w;
+        const py = y + pt.y * h;
+        if (idx === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.closePath();
+    } else if (shape === 'circle' || shape === 'ellipse') {
+      ctx.ellipse(cx, cy, Math.max(1, w / 2), Math.max(1, h / 2), 0, 0, Math.PI * 2);
+    } else if (shape === 'triangle') {
+      ctx.moveTo(cx, y);
+      ctx.lineTo(x + w, y + h);
+      ctx.lineTo(x, y + h);
+      ctx.closePath();
+    } else if (shape === 'diamond') {
+      ctx.moveTo(cx, y);
+      ctx.lineTo(x + w, cy);
+      ctx.lineTo(cx, y + h);
+      ctx.lineTo(x, cy);
+      ctx.closePath();
+    } else if (shape === 'star') {
+      const spikes = 5;
+      const outerR = Math.min(w, h) / 2;
+      const innerR = outerR * 0.45;
+      for (let i = 0; i < spikes * 2; i++) {
+        const r = i % 2 === 0 ? outerR : innerR;
+        const angle = (i * Math.PI) / spikes - Math.PI / 2;
+        const px = cx + Math.cos(angle) * r;
+        const py = cy + Math.sin(angle) * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+    } else {
+      const r = Math.min(maskObj.radius || maskObj.borderRadius || 0, w / 2, h / 2);
+      if (r > 0 && ctx.roundRect) {
+        ctx.roundRect(x, y, w, h, r);
+      } else {
+        ctx.rect(x, y, w, h);
+      }
+    }
+    ctx.restore();
+  }
+
+  // --- オブジェクト単体描画（クリッピングマスク・回転・影・不透明度を共通処理） ---
   function drawObject(ctx, obj) {
+    // マスク専用シェイプは直接描画しない
+    if (obj.isClipMask) return;
+
     const fn = renderers.get(obj.type);
     if (!fn) return;
     ctx.save();
+
+    // クリッピングマスク適用
+    if (obj.clipMaskId) {
+      const maskObj = state.objects.find(o => o.id === obj.clipMaskId);
+      if (maskObj && maskObj.visible) {
+        buildClipPath(ctx, maskObj);
+        ctx.clip();
+      }
+    }
+
     ctx.globalAlpha = obj.opacity ?? 1;
 
     // 共通ドロップシャドウ
@@ -213,9 +304,11 @@ const ThumbStudio = (() => {
         vpCtx.rotate((sel.rotation * Math.PI) / 180);
         vpCtx.translate(-cx, -cy);
       }
-      vpCtx.strokeStyle = '#4f8cff';
+      vpCtx.strokeStyle = sel.isClipMask ? '#f59e0b' : '#4f8cff';
       vpCtx.lineWidth = lw;
+      if (sel.isClipMask) vpCtx.setLineDash([5 / state.zoom, 4 / state.zoom]);
       vpCtx.strokeRect(sel.x, sel.y, sel.w, sel.h);
+      vpCtx.setLineDash([]);
 
       // 単体選択かつロック解除時のみリサイズ＆回転ハンドル表示
       if (sels.length === 1 && !sel.locked) {
@@ -357,12 +450,20 @@ const ThumbStudio = (() => {
     if (hit) {
       if (e.shiftKey) {
         if (state.selectedIds.includes(hit.id)) {
-          state.selectedIds = state.selectedIds.filter(id => id !== hit.id);
+          const rmGroup = hit.groupId;
+          state.selectedIds = state.selectedIds.filter(id => {
+            if (id === hit.id) return false;
+            if (rmGroup) {
+              const target = state.objects.find(o => o.id === id);
+              if (target && target.groupId === rmGroup) return false;
+            }
+            return true;
+          });
         } else {
-          state.selectedIds.push(hit.id);
+          state.selectedIds = expandGroupSelection([...state.selectedIds, hit.id]);
         }
       } else if (!state.selectedIds.includes(hit.id)) {
-        state.selectedIds = [hit.id];
+        state.selectedIds = expandGroupSelection([hit.id]);
       }
 
       updateAllUI();
@@ -415,14 +516,32 @@ const ThumbStudio = (() => {
       if (!dragState.moved && (Math.abs(dx) > 2 / state.zoom || Math.abs(dy) > 2 / state.zoom)) {
         dragState.moved = true;
         if ((dragState.altClonePending || e.altKey) && !dragState.altCloned) {
+          const idMap = new Map();
+          const groupMap = new Map();
           const copies = [];
           const newItems = [];
+
           for (const it of dragState.items) {
-            const c = { ...it.obj, id: uid(), name: (it.obj.name || it.obj.type) + ' コピー' };
+            const newId = uid();
+            idMap.set(it.obj.id, newId);
+            let newGroupId = it.obj.groupId;
+            if (newGroupId) {
+              if (!groupMap.has(newGroupId)) groupMap.set(newGroupId, gid());
+              newGroupId = groupMap.get(newGroupId);
+            }
+            const c = { ...it.obj, id: newId, name: (it.obj.name || it.obj.type) + ' コピー' };
+            if (newGroupId) c.groupId = newGroupId;
             state.objects.push(c);
             copies.push(c.id);
             newItems.push({ obj: c, origX: it.origX, origY: it.origY });
           }
+          // 複製内のクリッピングマスク参照も張り替え
+          for (const it of newItems) {
+            if (it.obj.clipMaskId && idMap.has(it.obj.clipMaskId)) {
+              it.obj.clipMaskId = idMap.get(it.obj.clipMaskId);
+            }
+          }
+
           if (copies.length) {
             state.selectedIds = copies;
             dragState.items = newItems;
@@ -519,7 +638,7 @@ const ThumbStudio = (() => {
         const hitIds = state.objects
           .filter(o => o.visible && o.x + o.w >= m.x && o.x <= m.x + m.w && o.y + o.h >= m.y && o.y <= m.y + m.h)
           .map(o => o.id);
-        state.selectedIds = hitIds;
+        state.selectedIds = expandGroupSelection(hitIds);
       }
       dragState = null;
       updateAllUI();
@@ -543,7 +662,7 @@ const ThumbStudio = (() => {
     const pos = screenToWorld(e.clientX, e.clientY);
     for (let i = state.objects.length - 1; i >= 0; i--) {
       const o = state.objects[i];
-      if (!o.visible || o.locked) continue;
+      if (!o.visible || o.locked || o.isClipMask) continue;
       if (hitTestObject(o, pos.x, pos.y)) {
         const handler = dblClickHandlers.get(o.type);
         if (handler) handler(o, api);
@@ -568,14 +687,48 @@ const ThumbStudio = (() => {
     render();
   }, { passive: false });
 
-  // --- 右クリックメニュー ---
+  // --- 右クリックメニュー（グループ化・クリッピングマスク項目を自動追加） ---
   const ctxMenu = document.getElementById('context-menu');
   function hideContextMenu() { ctxMenu.style.display = 'none'; }
 
+  function ensureExtraContextMenuItems() {
+    if (!ctxMenu || ctxMenu.querySelector('[data-cmd="group"]')) return;
+    const sep = document.createElement('div');
+    sep.style.cssText = 'height:1px; background:var(--border); margin:4px 0;';
+    ctxMenu.appendChild(sep);
+
+    const extras = [
+      { cmd: 'group', label: 'グループ化 (Ctrl+G)' },
+      { cmd: 'ungroup', label: 'グループ解除 (Ctrl+Shift+G)' },
+      { cmd: 'clipMake', label: 'クリッピングマスクを作成' },
+      { cmd: 'clipRelease', label: 'クリッピングマスクを解除' }
+    ];
+    extras.forEach(item => {
+      const b = document.createElement('button');
+      b.dataset.cmd = item.cmd;
+      b.textContent = item.label;
+      ctxMenu.appendChild(b);
+    });
+  }
+  ensureExtraContextMenuItems();
+
   vpCanvas.addEventListener('contextmenu', (e) => {
     e.preventDefault();
-    ctxMenu.style.left = Math.min(e.clientX, window.innerWidth - 180) + 'px';
-    ctxMenu.style.top = Math.min(e.clientY, window.innerHeight - 240) + 'px';
+    const sels = getSelectedObjects();
+    const hasGroup = sels.some(o => o.groupId);
+    const hasClip = sels.some(o => o.clipMaskId || o.isClipMask);
+
+    const setVis = (cmd, show) => {
+      const el = ctxMenu.querySelector(`[data-cmd="${cmd}"]`);
+      if (el) el.style.display = show ? 'block' : 'none';
+    };
+    setVis('group', sels.length >= 2);
+    setVis('ungroup', hasGroup);
+    setVis('clipMake', sels.length >= 2 && !hasClip);
+    setVis('clipRelease', hasClip);
+
+    ctxMenu.style.left = Math.min(e.clientX, window.innerWidth - 200) + 'px';
+    ctxMenu.style.top = Math.min(e.clientY, window.innerHeight - 300) + 'px';
     ctxMenu.style.display = 'flex';
   });
 
@@ -595,6 +748,10 @@ const ThumbStudio = (() => {
       pushHistory(); updateAllUI();
     }
     if (cmd === 'delete') api.removeSelected();
+    if (cmd === 'group') api.groupSelected();
+    if (cmd === 'ungroup') api.ungroupSelected();
+    if (cmd === 'clipMake') api.createClippingMask();
+    if (cmd === 'clipRelease') api.releaseClippingMask();
   });
 
   // --- ボタン押下後のSpace誤爆防止 ---
@@ -630,6 +787,12 @@ const ThumbStudio = (() => {
     if (ctrl && key === 'v') { e.preventDefault(); api.pasteClipboard(20); return; }
     if (ctrl && key === 'f') { e.preventDefault(); api.pasteClipboard(0); return; }
     if (ctrl && key === 'd') { e.preventDefault(); api.duplicateSelected(); return; }
+    if (ctrl && key === 'g') {
+      e.preventDefault();
+      if (e.shiftKey) api.ungroupSelected();
+      else api.groupSelected();
+      return;
+    }
     if (ctrl && key === 'a') { e.preventDefault(); state.selectedIds = state.objects.filter(o => o.visible).map(o => o.id); updateAllUI(); return; }
     if (ctrl && key === '0') { e.preventDefault(); fitZoom(); return; }
     if (ctrl && (e.key === ']' || e.key === '}')) { e.preventDefault(); api.reorderSelected(e.shiftKey ? 'front' : 'up'); return; }
@@ -704,7 +867,17 @@ const ThumbStudio = (() => {
       return;
     }
     if (sels.length > 1) {
-      bar.innerHTML = `<span class="ctx-label">${sels.length}個選択中：右パネルの「整列」タブで一括整列できます</span>`;
+      const hasGroup = sels.some(o => o.groupId);
+      const hasClip = sels.some(o => o.clipMaskId || o.isClipMask);
+      bar.innerHTML = `
+        <span class="ctx-label">${sels.length}個選択中</span>
+        <div class="ctx-group">
+          <button class="btn btn-sm" id="ctx-grp-btn">${hasGroup ? 'グループ解除' : 'グループ化'}</button>
+          <button class="btn btn-sm" id="ctx-clip-btn">${hasClip ? 'マスク解除' : 'クリッピングマスク'}</button>
+        </div>
+      `;
+      bar.querySelector('#ctx-grp-btn').onclick = () => hasGroup ? api.ungroupSelected() : api.groupSelected();
+      bar.querySelector('#ctx-clip-btn').onclick = () => hasClip ? api.releaseClippingMask() : api.createClippingMask();
       return;
     }
     const sel = sels[0];
@@ -725,9 +898,20 @@ const ThumbStudio = (() => {
       const item = document.createElement('div');
       item.className = 'layer-item' + (state.selectedIds.includes(obj.id) ? ' active' : '');
       item.draggable = true;
+
+      let badgeHtml = '';
+      if (obj.isClipMask) {
+        badgeHtml += '<i class="fa-solid fa-crop-simple" title="クリッピングマスク" style="color:#f59e0b; font-size:10px; margin-right:4px;"></i>';
+      } else if (obj.clipMaskId) {
+        badgeHtml += '<i class="fa-solid fa-turn-up fa-rotate-90" title="マスク適用中" style="color:var(--accent); font-size:10px; margin-right:4px;"></i>';
+      }
+      if (obj.groupId) {
+        badgeHtml += '<i class="fa-solid fa-link" title="グループ化済み" style="color:var(--text-muted); font-size:10px; margin-right:4px;"></i>';
+      }
+
       item.innerHTML = `
         <span class="layer-icon">${layerIcons.get(obj.type) || '<i class="fa-regular fa-square"></i>'}</span>
-        <span class="layer-name"></span>
+        <span class="layer-name">${badgeHtml}<span class="layer-title"></span></span>
         <button class="layer-btn ${obj.visible ? '' : 'off'}" data-act="vis" title="表示切替">
           <i class="fa-regular ${obj.visible ? 'fa-eye' : 'fa-eye-slash'}"></i>
         </button>
@@ -735,7 +919,7 @@ const ThumbStudio = (() => {
           <i class="fa-solid ${obj.locked ? 'fa-lock' : 'fa-lock-open'}"></i>
         </button>
       `;
-      item.querySelector('.layer-name').textContent = obj.name || obj.type;
+      item.querySelector('.layer-title').textContent = obj.name || obj.type;
 
       item.addEventListener('click', (e) => {
         const actBtn = e.target.closest('[data-act]');
@@ -746,6 +930,7 @@ const ThumbStudio = (() => {
           if (state.selectedIds.includes(obj.id)) state.selectedIds = state.selectedIds.filter(id => id !== obj.id);
           else state.selectedIds.push(obj.id);
         } else {
+          // レイヤーパネルからのクリックは、グループ化されていても個別選択可能（マスク内の微調整用）
           state.selectedIds = [obj.id];
         }
         updateAllUI();
@@ -887,8 +1072,63 @@ const ThumbStudio = (() => {
       return item;
     },
     removeSelected() {
-      state.objects = state.objects.filter(o => !state.selectedIds.includes(o.id));
+      const removedIds = new Set(state.selectedIds);
+      state.objects = state.objects.filter(o => !removedIds.has(o.id));
+      // 削除されたマスクを参照していたオブジェクトのリンクを解除
+      state.objects.forEach(o => {
+        if (o.clipMaskId && removedIds.has(o.clipMaskId)) delete o.clipMaskId;
+      });
       state.selectedIds = [];
+      pushHistory();
+      updateAllUI();
+    },
+    groupSelected() {
+      const sels = getSelectedObjects();
+      if (sels.length < 2) return;
+      const newGid = gid();
+      sels.forEach(o => { o.groupId = newGid; });
+      pushHistory();
+      updateAllUI();
+    },
+    ungroupSelected() {
+      const sels = getSelectedObjects();
+      if (!sels.length) return;
+      sels.forEach(o => { delete o.groupId; });
+      pushHistory();
+      updateAllUI();
+    },
+    createClippingMask() {
+      const sels = getSelectedObjects();
+      if (sels.length < 2) return;
+      // 配列の後ろ（一番上に重なっているオブジェクト）をマスク元にする
+      const maskObj = sels[sels.length - 1];
+      const targets = sels.slice(0, -1);
+      const newGid = gid();
+
+      maskObj.isClipMask = true;
+      maskObj.groupId = newGid;
+      targets.forEach(t => {
+        t.clipMaskId = maskObj.id;
+        t.groupId = newGid;
+      });
+
+      pushHistory();
+      updateAllUI();
+    },
+    releaseClippingMask() {
+      const sels = getSelectedObjects();
+      const maskIds = new Set();
+      sels.forEach(o => {
+        if (o.isClipMask) maskIds.add(o.id);
+        if (o.clipMaskId) maskIds.add(o.clipMaskId);
+      });
+      if (!maskIds.size) return;
+
+      state.objects.forEach(o => {
+        if (maskIds.has(o.id)) delete o.isClipMask;
+        if (o.clipMaskId && maskIds.has(o.clipMaskId)) delete o.clipMaskId;
+      });
+
       pushHistory();
       updateAllUI();
     },
@@ -902,26 +1142,56 @@ const ThumbStudio = (() => {
       if (!clipboard.length) return;
       if (offset > 0) pasteCount++;
       const shift = offset * (offset > 0 ? pasteCount : 0);
-      const newIds = [];
+      const idMap = new Map();
+      const groupMap = new Map();
+      const newObjs = [];
+
       for (const src of clipboard) {
-        const c = { ...src, id: uid(), x: src.x + shift, y: src.y + shift };
+        const newId = uid();
+        idMap.set(src.id, newId);
+        let newGroupId = src.groupId;
+        if (newGroupId) {
+          if (!groupMap.has(newGroupId)) groupMap.set(newGroupId, gid());
+          newGroupId = groupMap.get(newGroupId);
+        }
+        const c = { ...src, id: newId, x: src.x + shift, y: src.y + shift };
+        if (newGroupId) c.groupId = newGroupId;
         state.objects.push(c);
-        newIds.push(c.id);
+        newObjs.push(c);
       }
-      state.selectedIds = newIds;
+      newObjs.forEach(c => {
+        if (c.clipMaskId && idMap.has(c.clipMaskId)) c.clipMaskId = idMap.get(c.clipMaskId);
+      });
+
+      state.selectedIds = newObjs.map(o => o.id);
       pushHistory();
       updateAllUI();
     },
     duplicateSelected() {
       const sels = getSelectedObjects();
       if (!sels.length) return;
-      const newIds = [];
+      const idMap = new Map();
+      const groupMap = new Map();
+      const newObjs = [];
+
       for (const src of sels) {
-        const c = { ...src, id: uid(), x: src.x + 20, y: src.y + 20, name: (src.name || src.type) + ' コピー' };
+        const newId = uid();
+        idMap.set(src.id, newId);
+        let newGroupId = src.groupId;
+        if (newGroupId) {
+          if (!groupMap.has(newGroupId)) groupMap.set(newGroupId, gid());
+          newGroupId = groupMap.get(newGroupId);
+        }
+        const c = { ...src, id: newId, x: src.x + 20, y: src.y + 20, name: (src.name || src.type) + ' コピー' };
+        if (newGroupId) c.groupId = newGroupId;
         state.objects.push(c);
-        newIds.push(c.id);
+        newObjs.push(c);
       }
-      state.selectedIds = newIds;
+      newObjs.forEach(c => {
+        if (c.clipMaskId && idMap.has(c.clipMaskId)) c.clipMaskId = idMap.get(c.clipMaskId);
+      });
+
+      state.selectedIds = newObjs.map(o => o.id);
       pushHistory();
       updateAllUI();
     },
