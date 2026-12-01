@@ -1,9 +1,8 @@
 /**
- * テキストレイヤープラグイン（PIXELIA用・Step 1 完全版）
- * - Google Fonts対応 / 縦位置揃え（上・中央・下）
- * - ボックス幅での自動折り返し（ON/OFF切替可）
- * - 「枠を文字サイズにフィット」ボタン
- * - テキストシャドウ・プリセット（くっきり／ふんわり／立体／ネオン）
+ * テキストレイヤープラグイン（PIXELIA用・自動フィット＆右上フィットボタン対応版）
+ * - 新規作成・文字編集時に自動で枠フィット（一定幅を超えると自動折り返し）
+ * - テキスト選択時、ボックス右上にフローティング「フィット」ボタンを表示
+ * - Google Fonts対応 / 縦位置揃え / テキストシャドウプリセット
  */
 ThumbStudio.registerPlugin({
   id: 'v2-text-layer',
@@ -60,12 +59,40 @@ ThumbStudio.registerPlugin({
       document.fonts.ready.then(() => api.render());
     }
 
-    // ボックス幅に合わせて自動折り返しした行配列を返す
-    api.getWrappedTextLines = function(ctx, obj) {
-      const rawLines = String(obj.text || '').split('\n');
-      if (obj.autoWrap === false) return rawLines;
+    // テキスト右上に追従表示するフローティング「フィット」ボタン
+    let floatFitBtn = document.getElementById('pixelia-text-float-fit');
+    if (!floatFitBtn) {
+      floatFitBtn = document.createElement('button');
+      floatFitBtn.id = 'pixelia-text-float-fit';
+      floatFitBtn.type = 'button';
+      floatFitBtn.title = '枠をテキストサイズにぴったり合わせる';
+      floatFitBtn.innerHTML = '<i class="fa-solid fa-compress"></i> フィット';
+      floatFitBtn.style.cssText = `
+        position: fixed; z-index: 900; display: none;
+        align-items: center; gap: 4px;
+        padding: 3px 8px; border-radius: 4px;
+        border: 1px solid #4f8cff; background: rgba(15, 23, 42, 0.92);
+        color: #ffffff; font-size: 11px; font-weight: 600;
+        cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,0.35);
+        transform: translate(-100%, -100%);
+        white-space: nowrap;
+      `;
+      floatFitBtn.addEventListener('mousedown', (e) => e.stopPropagation());
+      floatFitBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const sel = api.getSelected && api.getSelected();
+        if (sel && sel.type === 'text') {
+          api.fitTextBox(sel, { maxWidth: null, recordHistory: true });
+        }
+      });
+      document.body.appendChild(floatFitBtn);
+    }
 
-      const maxW = Math.max(20, (obj.w || 200) - (obj.strokeWidth || 0) * 2);
+    // ボックス幅に合わせて自動折り返しした行配列を返す
+    api.getWrappedTextLines = function(ctx, obj, overrideMaxW = null) {
+      const rawLines = String(obj.text || '').split('\n');
+      const baseW = overrideMaxW !== null ? overrideMaxW : (obj.w || 200);
+      const maxW = Math.max(20, baseW - (obj.strokeWidth || 0) * 2);
       const result = [];
 
       for (const para of rawLines) {
@@ -88,8 +115,9 @@ ThumbStudio.registerPlugin({
       return result.length ? result : [''];
     };
 
-    // ボックスをテキスト実寸にぴったりフィットさせる
-    api.fitTextBox = function(obj) {
+    // ボックスをテキスト実寸に自動フィット（長文時はアートボード幅の85%で自動折り返し）
+    api.fitTextBox = function(obj, opts = {}) {
+      const { maxWidth = Math.round(api.state.width * 0.85), recordHistory = true } = opts;
       const vp = document.getElementById('viewport');
       const ctx = vp ? vp.getContext('2d') : document.createElement('canvas').getContext('2d');
       ctx.save();
@@ -100,20 +128,20 @@ ThumbStudio.registerPlugin({
         ctx.letterSpacing = (obj.letterSpacing || 0) + 'px';
       }
 
-      const lines = api.getWrappedTextLines(ctx, obj);
-      let maxLineW = 20;
+      // maxWidthが指定されていればその上限内で折り返し、nullなら現在の枠幅内で折り返した実寸に合わせる
+      const lines = api.getWrappedTextLines(ctx, obj, maxWidth !== null ? maxWidth : obj.w);
+      let maxLineW = 24;
       for (const line of lines) {
         const w = ctx.measureText(line).width;
         if (w > maxLineW) maxLineW = w;
       }
       ctx.restore();
 
-      const padX = Math.max(8, (obj.strokeWidth || 0) * 2 + 4);
+      const padX = Math.max(10, (obj.strokeWidth || 0) * 2 + 6);
       const padY = Math.max(6, (obj.strokeWidth || 0) * 2);
       const newW = Math.ceil(maxLineW + padX);
       const newH = Math.ceil((lines.length - 1) * lh + fontSize + padY);
 
-      // 揃え位置に応じて座標のズレを抑える
       if (obj.align === 'center') {
         obj.x = Math.round(obj.x + (obj.w - newW) / 2);
       } else if (obj.align === 'right') {
@@ -128,12 +156,51 @@ ThumbStudio.registerPlugin({
 
       obj.w = newW;
       obj.h = newH;
-      api.pushHistory();
-      api.updateAllUI();
+
+      if (recordHistory) {
+        api.pushHistory();
+        api.updateAllUI();
+      } else {
+        api.render();
+      }
     };
 
     api.getFontList = () => FONT_LIST;
     api.getTextShadowPresets = () => SHADOW_PRESETS;
+  },
+
+  // 描画のたびに右上フローティング「フィット」ボタンの位置を同期
+  renderOverlay(ctx, api) {
+    const btn = document.getElementById('pixelia-text-float-fit');
+    if (!btn) return;
+
+    const sels = api.getSelectedObjects ? api.getSelectedObjects() : [];
+    const editor = document.getElementById('inline-editor');
+    const isEditing = editor && editor.style.display === 'block';
+
+    if (sels.length !== 1 || sels[0].type !== 'text' || !sels[0].visible || sels[0].locked || isEditing) {
+      btn.style.display = 'none';
+      return;
+    }
+
+    const sel = sels[0];
+    // 回転している場合は右上角のワールド座標を回転変換
+    let rx = sel.x + sel.w;
+    let ry = sel.y;
+    if (sel.rotation) {
+      const cx = sel.x + sel.w / 2;
+      const cy = sel.y + sel.h / 2;
+      const rad = (sel.rotation * Math.PI) / 180;
+      const dx = rx - cx;
+      const dy = ry - cy;
+      rx = cx + dx * Math.cos(rad) - dy * Math.sin(rad);
+      ry = cy + dx * Math.sin(rad) + dy * Math.cos(rad);
+    }
+
+    const pt = api.worldToScreen(rx, ry);
+    btn.style.left = Math.round(pt.x) + 'px';
+    btn.style.top = Math.round(pt.y - 8) + 'px';
+    btn.style.display = 'inline-flex';
   },
 
   toolButton: {
@@ -141,14 +208,14 @@ ThumbStudio.registerPlugin({
     label: '文字',
     title: 'テキストを追加（ダブルクリックで直接編集）',
     onClick(api) {
-      api.addObject({
+      const item = api.addObject({
         type: 'text',
         name: '見出しテキスト',
         text: 'サンプル見出し',
-        x: Math.round(api.state.width * 0.1),
-        y: Math.round(api.state.height * 0.4),
-        w: Math.round(api.state.width * 0.8),
-        h: 110,
+        x: Math.round(api.state.width * 0.5),
+        y: Math.round(api.state.height * 0.45),
+        w: 100,
+        h: 90,
         fontSize: 72,
         fontWeight: '700',
         fontFamily: '"Noto Sans JP", sans-serif',
@@ -157,18 +224,27 @@ ThumbStudio.registerPlugin({
         strokeWidth: 0,
         align: 'center',
         vAlign: 'middle',
-        autoWrap: true,
         lineHeight: 1.25,
         letterSpacing: 0
       });
+      // 追加直後に自動でテキスト実寸へフィット＆中央配置
+      if (api.fitTextBox) {
+        api.fitTextBox(item, { maxWidth: Math.round(api.state.width * 0.85), recordHistory: false });
+        item.x = Math.round((api.state.width - item.w) / 2);
+        item.y = Math.round((api.state.height - item.h) / 2);
+        api.updateAllUI();
+      }
     }
   },
 
   onDoubleClick(obj, api) {
     const editor = document.getElementById('inline-editor');
     const pt = api.worldToScreen(obj.x, obj.y);
-    const w = Math.max(180, obj.w * api.state.zoom);
+    const w = Math.max(200, obj.w * api.state.zoom);
     const h = Math.max(60, obj.h * api.state.zoom);
+
+    const floatBtn = document.getElementById('pixelia-text-float-fit');
+    if (floatBtn) floatBtn.style.display = 'none';
 
     editor.value = obj.text || '';
     editor.style.left = pt.x + 'px';
@@ -187,8 +263,13 @@ ThumbStudio.registerPlugin({
       editor.style.display = 'none';
       editor.removeEventListener('blur', finish);
       editor.removeEventListener('keydown', onKey);
-      api.pushHistory();
-      api.updateAllUI();
+      // 編集完了時に自動で幅・高さをフィット（長文は自動折り返し）
+      if (api.fitTextBox) {
+        api.fitTextBox(obj, { maxWidth: Math.round(api.state.width * 0.85), recordHistory: true });
+      } else {
+        api.pushHistory();
+        api.updateAllUI();
+      }
     };
     const onKey = (e) => {
       if (e.key === 'Escape' || (e.ctrlKey && e.key === 'Enter')) {
@@ -250,10 +331,10 @@ ThumbStudio.registerPlugin({
 
     bar.innerHTML = `
       <div class="ctx-group">
-        <select id="ctx-t-font" style="width:150px; font-size:11px;">
+        <select id="ctx-t-font" style="width:155px; font-size:11px;">
           ${fontOptions}
         </select>
-        <input type="number" id="ctx-t-size" value="${obj.fontSize}" style="width:50px;" title="文字サイズ">
+        <input type="number" id="ctx-t-size" value="${obj.fontSize}" style="width:52px;" title="文字サイズ">
       </div>
       <div class="ctx-group">
         <span class="ctx-label">文字色</span>
@@ -271,11 +352,6 @@ ThumbStudio.registerPlugin({
         <button class="btn btn-sm ${curValign === 'top' ? 'btn-primary' : ''}" data-val="top" title="上揃え">上</button>
         <button class="btn btn-sm ${curValign === 'middle' ? 'btn-primary' : ''}" data-val="middle" title="上下中央">央</button>
         <button class="btn btn-sm ${curValign === 'bottom' ? 'btn-primary' : ''}" data-val="bottom" title="下揃え">下</button>
-      </div>
-      <div class="ctx-group">
-        <button class="btn btn-sm" id="ctx-t-fit" title="テキストの大きさに合わせて枠を自動調整">
-          <i class="fa-solid fa-compress"></i> 枠フィット
-        </button>
       </div>
     `;
 
@@ -309,9 +385,6 @@ ThumbStudio.registerPlugin({
     bar.querySelectorAll('[data-val]').forEach(b => {
       b.onclick = () => { obj.vAlign = b.dataset.val; api.pushHistory(); api.updateAllUI(); };
     });
-    bar.querySelector('#ctx-t-fit')?.addEventListener('click', () => {
-      if (api.fitTextBox) api.fitTextBox(obj);
-    });
   },
 
   renderProperties(container, obj, api) {
@@ -319,7 +392,6 @@ ThumbStudio.registerPlugin({
     const fontOptions = fonts.map(f => `<option value='${f.family}' ${obj.fontFamily === f.family ? 'selected' : ''}>${f.name}</option>`).join('');
     const presets = api.getTextShadowPresets ? api.getTextShadowPresets() : {};
     const curValign = obj.vAlign || 'top';
-    const isAutoWrap = obj.autoWrap !== false;
 
     const shadowBtnsHtml = Object.entries(presets).map(([key, p]) => `
       <button type="button" class="btn btn-sm" data-shadow-preset="${key}" style="flex:1; font-size:10px; padding:4px 2px;">${p.label}</button>
@@ -329,14 +401,6 @@ ThumbStudio.registerPlugin({
       <div class="field">
         <label>テキスト（ダブルクリックで直接編集可）</label>
         <textarea id="txt-val" rows="3"></textarea>
-      </div>
-      <div class="field-row" style="align-items:center;">
-        <label style="display:flex; align-items:center; gap:6px; font-size:11px; cursor:pointer; flex:1;">
-          <input type="checkbox" id="txt-wrap" ${isAutoWrap ? 'checked' : ''}> 枠内で自動折り返し
-        </label>
-        <button type="button" class="btn btn-sm" id="txt-fit-btn" title="ボックスを文字サイズに合わせる">
-          <i class="fa-solid fa-compress"></i> 枠フィット
-        </button>
       </div>
       <div class="field">
         <label>フォントファミリー</label>
@@ -386,7 +450,20 @@ ThumbStudio.registerPlugin({
         </div>
       </div>
     `;
-    container.querySelector('#txt-val').value = obj.text || '';
+    const txtVal = container.querySelector('#txt-val');
+    txtVal.value = obj.text || '';
+    txtVal.addEventListener('input', () => {
+      obj.text = txtVal.value;
+      if (api.fitTextBox) {
+        api.fitTextBox(obj, { maxWidth: Math.round(api.state.width * 0.85), recordHistory: false });
+      } else {
+        api.render();
+      }
+    });
+    txtVal.addEventListener('change', () => {
+      api.pushHistory();
+      api.updateAllUI();
+    });
 
     const fontEl = container.querySelector('#txt-font');
     fontEl.addEventListener('change', () => {
@@ -399,16 +476,6 @@ ThumbStudio.registerPlugin({
       if (document.fonts) {
         document.fonts.load(`${obj.fontWeight} ${obj.fontSize}px ${obj.fontFamily}`).then(() => api.render());
       }
-    });
-
-    container.querySelector('#txt-wrap')?.addEventListener('change', (e) => {
-      obj.autoWrap = e.target.checked;
-      api.pushHistory();
-      api.render();
-    });
-
-    container.querySelector('#txt-fit-btn')?.addEventListener('click', () => {
-      if (api.fitTextBox) api.fitTextBox(obj);
     });
 
     container.querySelectorAll('[data-shadow-preset]').forEach(btn => {
@@ -430,7 +497,6 @@ ThumbStudio.registerPlugin({
       el.addEventListener('input', () => { obj[key] = num ? Number(el.value) : el.value; api.render(); });
       el.addEventListener('change', () => { api.pushHistory(); api.renderContextBar(); });
     };
-    bind('#txt-val', 'text');
     bind('#txt-size', 'fontSize', true);
     bind('#txt-weight', 'fontWeight');
     bind('#txt-ls', 'letterSpacing', true);
