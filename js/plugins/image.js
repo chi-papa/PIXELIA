@@ -39,7 +39,9 @@ ThumbStudio.registerPlugin({
             radius: 0,
             brightness: 100,
             contrast: 100,
-            saturation: 100
+            saturation: 100,
+            blur: 0,
+            grayscale: 0
           });
         };
         img.src = dataUrl;
@@ -83,11 +85,10 @@ ThumbStudio.registerPlugin({
       const nw = img.naturalWidth || img.width;
       const nh = img.naturalHeight || img.height;
 
-      // 現在のトリミング範囲（0..1 の正規化座標）
       let crop = obj.crop
         ? { ...obj.crop }
         : { x: 0.1, y: 0.1, w: 0.8, h: 0.8 };
-      let aspectRatio = null; // null = 自由
+      let aspectRatio = null;
 
       const modal = document.createElement('div');
       modal.style.cssText = `
@@ -140,7 +141,6 @@ ThumbStudio.registerPlugin({
       const canvas = modal.querySelector('#crop-canvas');
       const ctx = canvas.getContext('2d');
 
-      // 表示サイズ計算
       const boxRect = canvas.parentElement.getBoundingClientRect();
       const dispScale = Math.min((boxRect.width - 24) / nw, (boxRect.height - 24) / nh, 1);
       canvas.width = Math.max(100, Math.round(nw * dispScale));
@@ -159,14 +159,12 @@ ThumbStudio.registerPlugin({
         const rw = crop.w * cw;
         const rh = crop.h * ch;
 
-        // 選択範囲外を暗くする
         ctx.fillStyle = 'rgba(0, 0, 0, 0.62)';
         ctx.fillRect(0, 0, cw, ry);
         ctx.fillRect(0, ry + rh, cw, ch - (ry + rh));
         ctx.fillRect(0, ry, rx, rh);
         ctx.fillRect(rx + rw, ry, cw - (rx + rw), rh);
 
-        // 三分割ガイド線
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -176,12 +174,10 @@ ThumbStudio.registerPlugin({
         ctx.moveTo(rx, ry + (rh * 2) / 3); ctx.lineTo(rx + rw, ry + (rh * 2) / 3);
         ctx.stroke();
 
-        // 選択枠
         ctx.strokeStyle = '#4f8cff';
         ctx.lineWidth = 2;
         ctx.strokeRect(rx, ry, rw, rh);
 
-        // 四隅ハンドル
         const hs = 10;
         const pts = [
           [rx, ry], [rx + rw, ry], [rx, ry + rh], [rx + rw, ry + rh]
@@ -281,7 +277,6 @@ ThumbStudio.registerPlugin({
       window.addEventListener('mousemove', onMove);
       window.addEventListener('mouseup', onUp);
 
-      // 比率プリセット切替
       modal.querySelectorAll('[data-ratio]').forEach(btn => {
         btn.onclick = () => {
           modal.querySelectorAll('[data-ratio]').forEach(b => b.classList.remove('btn-primary'));
@@ -362,13 +357,20 @@ ThumbStudio.registerPlugin({
 
     ctx.save();
 
-    // 色調補正フィルターの適用 (明るさ・コントラスト・彩度)
+    // 色調補正・基本写真調整フィルター
     const b = obj.brightness ?? 100;
     const c = obj.contrast ?? 100;
     const s = obj.saturation ?? 100;
-    if (b !== 100 || c !== 100 || s !== 100) {
-      ctx.filter = `brightness(${b}%) contrast(${c}%) saturate(${s}%)`;
-    }
+    const bl = obj.blur ?? 0;
+    const g = obj.grayscale ?? 0;
+
+    const filters = [];
+    if (b !== 100) filters.push(`brightness(${b}%)`);
+    if (c !== 100) filters.push(`contrast(${c}%)`);
+    if (s !== 100) filters.push(`saturate(${s}%)`);
+    if (bl > 0) filters.push(`blur(${bl}px)`);
+    if (g > 0) filters.push(`grayscale(${g}%)`);
+    if (filters.length) ctx.filter = filters.join(' ');
 
     const r = obj.radius || 0;
     if (r > 0) {
@@ -417,6 +419,12 @@ ThumbStudio.registerPlugin({
   },
 
   renderProperties(container, obj, api) {
+    const b = obj.brightness ?? 100;
+    const c = obj.contrast ?? 100;
+    const s = obj.saturation ?? 100;
+    const bl = obj.blur ?? 0;
+    const g = obj.grayscale ?? 0;
+
     container.innerHTML = `
       <div class="field-row">
         <button class="btn btn-sm btn-primary" id="img-crop-btn" style="flex:1;">
@@ -429,7 +437,35 @@ ThumbStudio.registerPlugin({
         <input type="range" id="img-rad" min="0" max="300" value="${obj.radius || 0}">
       </div>
       <button class="btn" id="img-fit-btn">アートボードいっぱいに合わせる</button>
+
+      <div style="border-top:1px solid var(--border); padding-top:8px; display:flex; flex-direction:column; gap:6px;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <label style="font-size:11px; color:var(--text-muted); font-weight:600;">写真調整</label>
+          <button type="button" class="btn btn-sm" id="img-adj-reset" style="font-size:10px; padding:2px 6px;">リセット</button>
+        </div>
+        <div class="field">
+          <label>明るさ (<span>${b}</span>%)</label>
+          <input type="range" id="img-br" min="20" max="200" value="${b}">
+        </div>
+        <div class="field">
+          <label>コントラスト (<span>${c}</span>%)</label>
+          <input type="range" id="img-ct" min="20" max="200" value="${c}">
+        </div>
+        <div class="field">
+          <label>彩度 (<span>${s}</span>%)</label>
+          <input type="range" id="img-st" min="0" max="200" value="${s}">
+        </div>
+        <div class="field">
+          <label>ぼかし (<span>${bl}</span>px)</label>
+          <input type="range" id="img-bl" min="0" max="30" step="0.5" value="${bl}">
+        </div>
+        <div class="field">
+          <label>モノクロ (<span>${g}</span>%)</label>
+          <input type="range" id="img-gr" min="0" max="100" value="${g}">
+        </div>
+      </div>
     `;
+
     container.querySelector('#img-crop-btn').onclick = () => api.openImageCropper(obj);
     container.querySelector('#img-uncrop-btn')?.addEventListener('click', () => api.resetImageCrop(obj));
 
@@ -440,9 +476,37 @@ ThumbStudio.registerPlugin({
       api.render();
     });
     rad.addEventListener('change', () => { api.pushHistory(); api.renderContextBar(); });
+
     container.querySelector('#img-fit-btn').onclick = () => {
       obj.x = 0; obj.y = 0; obj.w = api.state.width; obj.h = api.state.height; obj.rotation = 0;
       api.pushHistory(); api.updateAllUI();
+    };
+
+    const bindRange = (id, key) => {
+      const el = container.querySelector('#' + id);
+      if (!el) return;
+      const valSpan = el.previousElementSibling.querySelector('span');
+      el.addEventListener('input', () => {
+        obj[key] = Number(el.value);
+        if (valSpan) valSpan.textContent = obj[key];
+        api.render();
+      });
+      el.addEventListener('change', () => api.pushHistory());
+    };
+    bindRange('img-br', 'brightness');
+    bindRange('img-ct', 'contrast');
+    bindRange('img-st', 'saturation');
+    bindRange('img-bl', 'blur');
+    bindRange('img-gr', 'grayscale');
+
+    container.querySelector('#img-adj-reset').onclick = () => {
+      obj.brightness = 100;
+      obj.contrast = 100;
+      obj.saturation = 100;
+      obj.blur = 0;
+      obj.grayscale = 0;
+      api.pushHistory();
+      api.updateAllUI();
     };
   }
 });
