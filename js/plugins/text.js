@@ -1,8 +1,9 @@
 /**
- * テキストレイヤープラグイン（PIXELIA用・自動フィット＆右上フィットボタン対応版）
+ * テキストレイヤープラグイン（PIXELIA用・実寸インライン編集＆Potta One追加版）
+ * - インライン編集時のサイズ・フォント・太さ・行間・文字間隔を実寸同期
  * - 新規作成・文字編集時に自動で枠フィット（一定幅を超えると自動折り返し）
  * - テキスト選択時、ボックス右上にフローティング「フィット」ボタンを表示
- * - Google Fonts対応 / 縦位置揃え / テキストシャドウプリセット
+ * - Google Fonts対応（13選） / 縦位置揃え / テキストシャドウプリセット
  */
 ThumbStudio.registerPlugin({
   id: 'v2-text-layer',
@@ -16,6 +17,7 @@ ThumbStudio.registerPlugin({
       { name: 'Noto Serif JP (明朝)', family: '"Noto Serif JP", serif', weight: '700', url: 'https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@400;700&display=swap' },
       { name: 'M PLUS Rounded 1c (丸ゴシック)', family: '"M PLUS Rounded 1c", sans-serif', weight: '700', url: 'https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@700;900&display=swap' },
       { name: 'Dela Gothic One (超極太見出し)', family: '"Dela Gothic One", sans-serif', weight: '400', url: 'https://fonts.googleapis.com/css2?family=Dela+Gothic+One&display=swap' },
+      { name: 'Potta One (極太ポップ・存在感)', family: '"Potta One", sans-serif', weight: '400', url: 'https://fonts.googleapis.com/css2?family=Potta+One&display=swap' },
       { name: 'Zen Maru Gothic (丸ゴシック)', family: '"Zen Maru Gothic", sans-serif', weight: '700', url: 'https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@700;900&display=swap' },
       { name: 'Reggae One (ポップ手書き風)', family: '"Reggae One", sans-serif', weight: '400', url: 'https://fonts.googleapis.com/css2?family=Reggae+One&display=swap' },
       { name: 'RocknRoll One (レトロインパクト)', family: '"RocknRoll One", sans-serif', weight: '400', url: 'https://fonts.googleapis.com/css2?family=RocknRoll+One&display=swap' },
@@ -128,7 +130,6 @@ ThumbStudio.registerPlugin({
         ctx.letterSpacing = (obj.letterSpacing || 0) + 'px';
       }
 
-      // maxWidthが指定されていればその上限内で折り返し、nullなら現在の枠幅内で折り返した実寸に合わせる
       const lines = api.getWrappedTextLines(ctx, obj, maxWidth !== null ? maxWidth : obj.w);
       let maxLineW = 24;
       for (const line of lines) {
@@ -184,7 +185,6 @@ ThumbStudio.registerPlugin({
     }
 
     const sel = sels[0];
-    // 回転している場合は右上角のワールド座標を回転変換
     let rx = sel.x + sel.w;
     let ry = sel.y;
     if (sel.rotation) {
@@ -227,7 +227,6 @@ ThumbStudio.registerPlugin({
         lineHeight: 1.25,
         letterSpacing: 0
       });
-      // 追加直後に自動でテキスト実寸へフィット＆中央配置
       if (api.fitTextBox) {
         api.fitTextBox(item, { maxWidth: Math.round(api.state.width * 0.85), recordHistory: false });
         item.x = Math.round((api.state.width - item.w) / 2);
@@ -240,19 +239,26 @@ ThumbStudio.registerPlugin({
   onDoubleClick(obj, api) {
     const editor = document.getElementById('inline-editor');
     const pt = api.worldToScreen(obj.x, obj.y);
-    const w = Math.max(200, obj.w * api.state.zoom);
-    const h = Math.max(60, obj.h * api.state.zoom);
+    const zoom = api.state.zoom || 1;
+    const w = Math.max(120, Math.round(obj.w * zoom));
+    const h = Math.max(44, Math.round(obj.h * zoom));
 
     const floatBtn = document.getElementById('pixelia-text-float-fit');
     if (floatBtn) floatBtn.style.display = 'none';
 
+    // キャンバス上の見た目と一致するようにスタイルを実寸同期
     editor.value = obj.text || '';
-    editor.style.left = pt.x + 'px';
-    editor.style.top = pt.y + 'px';
+    editor.style.left = Math.round(pt.x) + 'px';
+    editor.style.top = Math.round(pt.y) + 'px';
     editor.style.width = w + 'px';
     editor.style.height = h + 'px';
-    editor.style.fontSize = Math.max(14, Math.round(obj.fontSize * api.state.zoom * 0.6)) + 'px';
+    editor.style.fontSize = Math.max(12, Math.round((obj.fontSize || 48) * zoom)) + 'px';
+    editor.style.fontFamily = obj.fontFamily || '"Noto Sans JP", sans-serif';
+    editor.style.fontWeight = obj.fontWeight || '700';
+    editor.style.lineHeight = String(obj.lineHeight || 1.25);
+    editor.style.letterSpacing = ((obj.letterSpacing || 0) * zoom) + 'px';
     editor.style.textAlign = obj.align || 'center';
+    editor.style.padding = '0';
     editor.style.display = 'block';
     editor.focus();
     editor.select();
@@ -263,7 +269,6 @@ ThumbStudio.registerPlugin({
       editor.style.display = 'none';
       editor.removeEventListener('blur', finish);
       editor.removeEventListener('keydown', onKey);
-      // 編集完了時に自動で幅・高さをフィット（長文は自動折り返し）
       if (api.fitTextBox) {
         api.fitTextBox(obj, { maxWidth: Math.round(api.state.width * 0.85), recordHistory: true });
       } else {
