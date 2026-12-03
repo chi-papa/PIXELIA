@@ -1,8 +1,9 @@
 /**
  * ============================================================
- * ThumbStudio v2.0 Microkernel Core (PIXELIA / Step 2 完全版)
- * - Step 1: 四隅テキスト連動リサイズ / 辺ハンドル / Alt＋ドラッグ複製
- * - Step 2: グループ化(Ctrl+G / Ctrl+Shift+G) / 右クリックからのクリッピングマスク
+ * ThumbStudio v2.0 Microkernel Core (PIXELIA)
+ * - 四隅テキスト連動リサイズ / 辺ハンドル / Alt＋ドラッグ複製
+ * - グループ化(Ctrl+G トグル対応) / 右クリックからのクリッピングマスク
+ * - イラレ風レイヤー移動ショートカット（複数・グループ一括移動対応）
  * ============================================================
  */
 const ThumbStudio = (() => {
@@ -185,14 +186,12 @@ const ThumbStudio = (() => {
 
   // --- オブジェクト単体描画（クリッピングマスク・回転・影・不透明度を共通処理） ---
   function drawObject(ctx, obj) {
-    // マスク専用シェイプは直接描画しない
     if (obj.isClipMask) return;
 
     const fn = renderers.get(obj.type);
     if (!fn) return;
     ctx.save();
 
-    // クリッピングマスク適用
     if (obj.clipMaskId) {
       const maskObj = state.objects.find(o => o.id === obj.clipMaskId);
       if (maskObj && maskObj.visible) {
@@ -203,7 +202,6 @@ const ThumbStudio = (() => {
 
     ctx.globalAlpha = obj.opacity ?? 1;
 
-    // 共通ドロップシャドウ
     if (obj.shadowBlur > 0 || obj.shadowX || obj.shadowY) {
       ctx.shadowColor = obj.shadowColor || 'rgba(0,0,0,0.45)';
       ctx.shadowBlur = obj.shadowBlur || 0;
@@ -211,7 +209,6 @@ const ThumbStudio = (() => {
       ctx.shadowOffsetY = obj.shadowY || 0;
     }
 
-    // 中心基準で回転
     const cx = obj.x + obj.w / 2;
     const cy = obj.y + obj.h / 2;
     if (obj.rotation) {
@@ -234,7 +231,6 @@ const ThumbStudio = (() => {
     vpCtx.translate(state.panX, state.panY);
     vpCtx.scale(state.zoom, state.zoom);
 
-    // アートボード影＋背景
     vpCtx.save();
     vpCtx.shadowColor = 'rgba(0,0,0,0.5)';
     vpCtx.shadowBlur = 24 / state.zoom;
@@ -248,25 +244,21 @@ const ThumbStudio = (() => {
     }
     vpCtx.restore();
 
-    // 全オブジェクト描画（ペーストボード外も見える）
     for (const obj of state.objects) {
       if (!obj.visible) continue;
       drawObject(vpCtx, obj);
     }
 
-    // アートボード枠線
     vpCtx.strokeStyle = 'rgba(255,255,255,0.22)';
     vpCtx.lineWidth = 1 / state.zoom;
     vpCtx.strokeRect(0, 0, state.width, state.height);
 
-    // オーバーレイフック（グリッド線など）
     for (const hook of overlayHooks) {
       vpCtx.save();
       hook(vpCtx, api);
       vpCtx.restore();
     }
 
-    // スマートガイド
     if (state.guides.x !== null) {
       vpCtx.save();
       vpCtx.strokeStyle = '#ff4fd8';
@@ -290,7 +282,6 @@ const ThumbStudio = (() => {
       vpCtx.restore();
     }
 
-    // 選択バウンディングボックス
     const sels = getSelectedObjects().filter(o => o.visible);
     const lw = 1.5 / state.zoom;
     const hs = 9 / state.zoom;
@@ -310,15 +301,12 @@ const ThumbStudio = (() => {
       vpCtx.strokeRect(sel.x, sel.y, sel.w, sel.h);
       vpCtx.setLineDash([]);
 
-      // 単体選択かつロック解除時のみリサイズ＆回転ハンドル表示
       if (sels.length === 1 && !sel.locked) {
         const handles = [
-          // 四隅ハンドル（テキストはサイズ連動）
           { x: sel.x, y: sel.y },
           { x: sel.x + sel.w, y: sel.y },
           { x: sel.x, y: sel.y + sel.h },
           { x: sel.x + sel.w, y: sel.y + sel.h },
-          // 上下左右の辺ハンドル（ボックス枠のみ調整）
           { x: cx, y: sel.y },
           { x: cx, y: sel.y + sel.h },
           { x: sel.x, y: cy },
@@ -329,7 +317,6 @@ const ThumbStudio = (() => {
           vpCtx.fillRect(h.x - hs / 2, h.y - hs / 2, hs, hs);
           vpCtx.strokeRect(h.x - hs / 2, h.y - hs / 2, hs, hs);
         }
-        // 回転ハンドル（上中央から24px上）
         const rotDist = 24 / state.zoom;
         vpCtx.beginPath();
         vpCtx.moveTo(cx, sel.y);
@@ -343,7 +330,6 @@ const ThumbStudio = (() => {
       vpCtx.restore();
     }
 
-    // ラバーバンド範囲選択枠
     if (dragState && dragState.mode === 'marquee') {
       const m = dragState;
       vpCtx.save();
@@ -381,7 +367,6 @@ const ThumbStudio = (() => {
     hideContextMenu();
     if (e.button === 2) return;
 
-    // パン移動（Space押下 / 手のひらモード / 中クリック）
     if (isSpaceDown || state.mode === 'pan' || e.button === 1) {
       dragState = {
         mode: 'pan',
@@ -396,7 +381,6 @@ const ThumbStudio = (() => {
     const pos = screenToWorld(e.clientX, e.clientY);
     const sels = getSelectedObjects();
 
-    // 1. 単体選択時の回転・リサイズハンドル判定
     if (sels.length === 1 && sels[0].visible && !sels[0].locked) {
       const sel = sels[0];
       const lp = toLocalPoint(sel, pos.x, pos.y);
@@ -406,12 +390,7 @@ const ThumbStudio = (() => {
       const cy = sel.y + sel.h / 2;
 
       if (Math.hypot(lp.x - cx, lp.y - rotY) <= tol) {
-        dragState = {
-          mode: 'rotate',
-          obj: sel,
-          cx,
-          cy
-        };
+        dragState = { mode: 'rotate', obj: sel, cx, cy };
         return;
       }
       const handles = [
@@ -439,7 +418,6 @@ const ThumbStudio = (() => {
       }
     }
 
-    // 2. オブジェクトヒット判定
     let hit = null;
     for (let i = state.objects.length - 1; i >= 0; i--) {
       const o = state.objects[i];
@@ -480,7 +458,6 @@ const ThumbStudio = (() => {
         };
       }
     } else {
-      // 空き領域ドラッグ → ラバーバンド範囲選択
       if (!e.shiftKey) state.selectedIds = [];
       updateAllUI();
       dragState = {
@@ -512,7 +489,6 @@ const ThumbStudio = (() => {
       let dx = pos.x - dragState.startX;
       let dy = pos.y - dragState.startY;
 
-      // 実際に2px以上動いた瞬間にイラレ風 Alt＋ドラッグ複製を実行
       if (!dragState.moved && (Math.abs(dx) > 2 / state.zoom || Math.abs(dy) > 2 / state.zoom)) {
         dragState.moved = true;
         if ((dragState.altClonePending || e.altKey) && !dragState.altCloned) {
@@ -535,7 +511,6 @@ const ThumbStudio = (() => {
             copies.push(c.id);
             newItems.push({ obj: c, origX: it.origX, origY: it.origY });
           }
-          // 複製内のクリッピングマスク参照も張り替え
           for (const it of newItems) {
             if (it.obj.clipMaskId && idMap.has(it.obj.clipMaskId)) {
               it.obj.clipMaskId = idMap.get(it.obj.clipMaskId);
@@ -555,7 +530,6 @@ const ThumbStudio = (() => {
         if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0;
       }
 
-      // 強化スマートガイド（先頭選択オブジェクト基準）
       const primary = dragState.items[0];
       let nx = primary.origX + dx;
       let ny = primary.origY + dy;
@@ -607,7 +581,6 @@ const ThumbStudio = (() => {
       o.x = Math.round(nx); o.y = Math.round(ny);
       o.w = Math.round(nw); o.h = Math.round(nh);
 
-      // テキストの四隅リサイズ時のみフォントサイズをボックスに連動
       if (o.type === 'text' && isCorner && orig.w > 0 && orig.h > 0) {
         const scale = Math.min(o.w / orig.w, o.h / orig.h);
         o.fontSize = Math.max(8, Math.round(orig.fontSize * scale));
@@ -657,7 +630,6 @@ const ThumbStudio = (() => {
     render();
   });
 
-  // ダブルクリック（インライン編集など）
   vpCanvas.addEventListener('dblclick', (e) => {
     const pos = screenToWorld(e.clientX, e.clientY);
     for (let i = state.objects.length - 1; i >= 0; i--) {
@@ -671,7 +643,6 @@ const ThumbStudio = (() => {
     }
   });
 
-  // Ctrl + ホイールズーム（カーソル位置基準）
   stageWrap.addEventListener('wheel', (e) => {
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
@@ -687,7 +658,7 @@ const ThumbStudio = (() => {
     render();
   }, { passive: false });
 
-  // --- 右クリックメニュー（グループ化・クリッピングマスク項目を自動追加） ---
+  // --- 右クリックメニュー ---
   const ctxMenu = document.getElementById('context-menu');
   function hideContextMenu() { ctxMenu.style.display = 'none'; }
 
@@ -699,7 +670,7 @@ const ThumbStudio = (() => {
 
     const extras = [
       { cmd: 'group', label: 'グループ化 (Ctrl+G)' },
-      { cmd: 'ungroup', label: 'グループ解除 (Ctrl+Shift+G)' },
+      { cmd: 'ungroup', label: 'グループ解除 (Ctrl+G)' },
       { cmd: 'clipMake', label: 'クリッピングマスクを作成' },
       { cmd: 'clipRelease', label: 'クリッピングマスクを解除' }
     ];
@@ -722,7 +693,7 @@ const ThumbStudio = (() => {
       const el = ctxMenu.querySelector(`[data-cmd="${cmd}"]`);
       if (el) el.style.display = show ? 'block' : 'none';
     };
-    setVis('group', sels.length >= 2);
+    setVis('group', sels.length >= 2 && !hasGroup);
     setVis('ungroup', hasGroup);
     setVis('clipMake', sels.length >= 2 && !hasClip);
     setVis('clipRelease', hasClip);
@@ -754,17 +725,15 @@ const ThumbStudio = (() => {
     if (cmd === 'clipRelease') api.releaseClippingMask();
   });
 
-  // --- ボタン押下後のSpace誤爆防止 ---
   document.addEventListener('click', (e) => {
     const btn = e.target.closest('button');
     if (btn) btn.blur();
   });
 
-  // --- Windows標準ショートカット ---
+  // --- Windows標準＆イラレ風ショートカット ---
   window.addEventListener('keydown', (e) => {
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
 
-    // WindowsでAltキー押下時にブラウザメニューへフォーカスが奪われるのを防止
     if (e.key === 'Alt') {
       e.preventDefault();
       vpCanvas.style.cursor = 'copy';
@@ -787,16 +756,32 @@ const ThumbStudio = (() => {
     if (ctrl && key === 'v') { e.preventDefault(); api.pasteClipboard(20); return; }
     if (ctrl && key === 'f') { e.preventDefault(); api.pasteClipboard(0); return; }
     if (ctrl && key === 'd') { e.preventDefault(); api.duplicateSelected(); return; }
+
+    // Ctrl+G でグループ化／解除をトグル（Ctrl+Shift+Gも解除として動作）
     if (ctrl && key === 'g') {
       e.preventDefault();
-      if (e.shiftKey) api.ungroupSelected();
+      const sels = getSelectedObjects();
+      const hasGroup = sels.some(o => o.groupId);
+      if (e.shiftKey || hasGroup) api.ungroupSelected();
       else api.groupSelected();
       return;
     }
+
     if (ctrl && key === 'a') { e.preventDefault(); state.selectedIds = state.objects.filter(o => o.visible).map(o => o.id); updateAllUI(); return; }
     if (ctrl && key === '0') { e.preventDefault(); fitZoom(); return; }
-    if (ctrl && (e.key === ']' || e.key === '}')) { e.preventDefault(); api.reorderSelected(e.shiftKey ? 'front' : 'up'); return; }
-    if (ctrl && (e.key === '[' || e.key === '{')) { e.preventDefault(); api.reorderSelected(e.shiftKey ? 'back' : 'down'); return; }
+
+    // イラレ風レイヤー重ね順ショートカット（JIS配列・英語配列両対応）
+    // Ctrl+] (前面へ), Ctrl+Shift+] (最前面へ), Ctrl+[ (背面へ), Ctrl+Shift+[ (最背面へ)
+    if (ctrl && (e.key === ']' || e.key === '}' || e.key === '」' || e.code === 'Backslash')) {
+      e.preventDefault();
+      api.reorderSelected(e.shiftKey ? 'front' : 'up');
+      return;
+    }
+    if (ctrl && (e.key === '[' || e.key === '{' || e.key === '「' || e.code === 'BracketRight' && e.key !== ']')) {
+      e.preventDefault();
+      api.reorderSelected(e.shiftKey ? 'back' : 'down');
+      return;
+    }
 
     if (!ctrl && key === 'v') { setMode('select'); return; }
     if (!ctrl && key === 'h') { setMode('pan'); return; }
@@ -872,7 +857,7 @@ const ThumbStudio = (() => {
       bar.innerHTML = `
         <span class="ctx-label">${sels.length}個選択中</span>
         <div class="ctx-group">
-          <button class="btn btn-sm" id="ctx-grp-btn">${hasGroup ? 'グループ解除' : 'グループ化'}</button>
+          <button class="btn btn-sm" id="ctx-grp-btn">${hasGroup ? 'グループ解除 (Ctrl+G)' : 'グループ化 (Ctrl+G)'}</button>
           <button class="btn btn-sm" id="ctx-clip-btn">${hasClip ? 'マスク解除' : 'クリッピングマスク'}</button>
         </div>
       `;
@@ -930,12 +915,10 @@ const ThumbStudio = (() => {
           if (state.selectedIds.includes(obj.id)) state.selectedIds = state.selectedIds.filter(id => id !== obj.id);
           else state.selectedIds.push(obj.id);
         } else {
-          // レイヤーパネルからのクリックは、グループ化されていても個別選択可能（マスク内の微調整用）
           state.selectedIds = [obj.id];
         }
         updateAllUI();
       });
-      // D&D並び替え
       item.addEventListener('dragstart', () => { dragSrcId = obj.id; });
       item.addEventListener('dragover', (e) => { e.preventDefault(); item.classList.add('drag-over'); });
       item.addEventListener('dragleave', () => item.classList.remove('drag-over'));
@@ -1023,7 +1006,6 @@ const ThumbStudio = (() => {
     render();
   }
 
-  // タブ切替
   document.getElementById('tab-bar').addEventListener('click', (e) => {
     const btn = e.target.closest('.tab-btn');
     if (!btn) return;
@@ -1033,7 +1015,6 @@ const ThumbStudio = (() => {
     document.getElementById('tab-pane-' + btn.dataset.tab).classList.add('active');
   });
 
-  // 基本ボタン配線
   document.getElementById('btn-undo').onclick = () => restoreHistory(state.historyIndex - 1);
   document.getElementById('btn-redo').onclick = () => restoreHistory(state.historyIndex + 1);
   document.getElementById('btn-zoom-in').onclick = () => { state.zoom = Math.min(4, state.zoom * 1.15); updateStatus(); render(); };
@@ -1074,7 +1055,6 @@ const ThumbStudio = (() => {
     removeSelected() {
       const removedIds = new Set(state.selectedIds);
       state.objects = state.objects.filter(o => !removedIds.has(o.id));
-      // 削除されたマスクを参照していたオブジェクトのリンクを解除
       state.objects.forEach(o => {
         if (o.clipMaskId && removedIds.has(o.clipMaskId)) delete o.clipMaskId;
       });
@@ -1100,7 +1080,6 @@ const ThumbStudio = (() => {
     createClippingMask() {
       const sels = getSelectedObjects();
       if (sels.length < 2) return;
-      // 配列の後ろ（一番上に重なっているオブジェクト）をマスク元にする
       const maskObj = sels[sels.length - 1];
       const targets = sels.slice(0, -1);
       const newGid = gid();
@@ -1195,15 +1174,32 @@ const ThumbStudio = (() => {
       pushHistory();
       updateAllUI();
     },
+    // 単体・複数・グループ選択すべてに対応した重ね順移動
     reorderSelected(dir) {
-      if (state.selectedIds.length !== 1) return;
-      const idx = state.objects.findIndex(o => o.id === state.selectedIds[0]);
-      if (idx < 0) return;
-      const [item] = state.objects.splice(idx, 1);
-      if (dir === 'front') state.objects.push(item);
-      else if (dir === 'back') state.objects.unshift(item);
-      else if (dir === 'up') state.objects.splice(Math.min(state.objects.length, idx + 1), 0, item);
-      else if (dir === 'down') state.objects.splice(Math.max(0, idx - 1), 0, item);
+      if (!state.selectedIds.length) return;
+      const selSet = new Set(state.selectedIds);
+      const selected = state.objects.filter(o => selSet.has(o.id));
+      if (!selected.length) return;
+
+      if (dir === 'front') {
+        const rest = state.objects.filter(o => !selSet.has(o.id));
+        state.objects = [...rest, ...selected];
+      } else if (dir === 'back') {
+        const rest = state.objects.filter(o => !selSet.has(o.id));
+        state.objects = [...selected, ...rest];
+      } else if (dir === 'up') {
+        for (let i = state.objects.length - 2; i >= 0; i--) {
+          if (selSet.has(state.objects[i].id) && !selSet.has(state.objects[i + 1].id)) {
+            [state.objects[i], state.objects[i + 1]] = [state.objects[i + 1], state.objects[i]];
+          }
+        }
+      } else if (dir === 'down') {
+        for (let i = 1; i < state.objects.length; i++) {
+          if (selSet.has(state.objects[i].id) && !selSet.has(state.objects[i - 1].id)) {
+            [state.objects[i], state.objects[i - 1]] = [state.objects[i - 1], state.objects[i]];
+          }
+        }
+      }
       pushHistory();
       updateAllUI();
     },
