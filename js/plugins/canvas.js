@@ -1,5 +1,6 @@
 /**
  * キャンバス設定＆三分割グリッド・セーフエリアプラグイン
+ * - デフォルト正方形 (500×500) プリセット追加
  */
 ThumbStudio.registerPlugin({
   id: 'v2-canvas-tab',
@@ -30,24 +31,29 @@ ThumbStudio.registerPlugin({
     id: 'canvas',
     label: 'キャンバス',
     mount(container, api) {
+      const initW = api.state.width || 1000;
+      const initH = api.state.height || 1000;
+      const initKey = `${initW}x${initH}`;
+
       container.innerHTML = `
         <div class="field">
           <label>サイズプリセット</label>
           <select id="cv-preset">
-            <option value="1000x1000">EC正方形 1000 × 1000</option>
-            <option value="1200x1200">EC高解像度 1200 × 1200</option>
-            <option value="1280x720">YouTube 1280 × 720</option>
-            <option value="1200x628">横長バナー 1200 × 628</option>
-            <option value="800x800">正方形 800 × 800</option>
+            <option value="500x500" ${initKey === '500x500' ? 'selected' : ''}>デフォルト正方形 500 × 500</option>
+            <option value="1000x1000" ${initKey === '1000x1000' ? 'selected' : ''}>EC正方形 1000 × 1000</option>
+            <option value="1200x1200" ${initKey === '1200x1200' ? 'selected' : ''}>EC高解像度 1200 × 1200</option>
+            <option value="1280x720" ${initKey === '1280x720' ? 'selected' : ''}>YouTube 1280 × 720</option>
+            <option value="1200x628" ${initKey === '1200x628' ? 'selected' : ''}>横長バナー 1200 × 628</option>
+            <option value="800x800" ${initKey === '800x800' ? 'selected' : ''}>正方形 800 × 800</option>
           </select>
         </div>
         <div class="field-row">
-          <div class="field"><label>幅 (px)</label><input type="number" id="cv-w" value="1000"></div>
-          <div class="field"><label>高さ (px)</label><input type="number" id="cv-h" value="1000"></div>
+          <div class="field"><label>幅 (px)</label><input type="number" id="cv-w" value="${initW}"></div>
+          <div class="field"><label>高さ (px)</label><input type="number" id="cv-h" value="${initH}"></div>
         </div>
         <button class="btn" id="cv-apply">カスタムサイズを適用</button>
         <div class="field-row" style="border-top:1px solid var(--border); padding-top:8px;">
-          <div class="field"><label>背景色</label><input type="color" id="cv-bg" value="#ffffff"></div>
+          <div class="field"><label>背景色</label><input type="color" id="cv-bg" value="${api.state.bgColor && api.state.bgColor !== 'transparent' ? api.state.bgColor : '#ffffff'}"></div>
           <div class="field"><label>透過背景</label><button class="btn" id="cv-trans" style="height:26px;">透過にする</button></div>
         </div>
         <div class="field" style="border-top:1px solid var(--border); padding-top:8px;">
@@ -65,20 +71,25 @@ ThumbStudio.registerPlugin({
 
       preset.addEventListener('change', () => {
         const [w, h] = preset.value.split('x').map(Number);
-        wEl.value = w; hEl.value = h;
+        wEl.value = w;
+        hEl.value = h;
         api.setArtboard(w, h);
       });
+
       container.querySelector('#cv-apply').onclick = () => {
-        const w = Math.max(100, Number(wEl.value) || 1000);
-        const h = Math.max(100, Number(hEl.value) || 1000);
+        const w = Math.max(100, Number(wEl.value) || 500);
+        const h = Math.max(100, Number(hEl.value) || 500);
         api.setArtboard(w, h);
       };
+
       bgEl.addEventListener('input', () => api.setArtboard(null, null, bgEl.value));
+
       transEl.onclick = () => {
         const isTrans = api.state.bgColor === 'transparent';
         api.setArtboard(null, null, isTrans ? bgEl.value : 'transparent');
         transEl.textContent = isTrans ? '透過にする' : '透過解除';
       };
+
       gridEl.onclick = () => {
         api.state.showGrid = !api.state.showGrid;
         gridEl.textContent = `三分割グリッド＆セーフエリア：${api.state.showGrid ? 'ON' : 'OFF'}`;
