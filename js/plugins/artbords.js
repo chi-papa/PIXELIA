@@ -1,5 +1,6 @@
 /**
  * マルチアートボード管理プラグイン（PIXELIA用）
+ * - デフォルト正方形 (500×500) プリセット追加
  * - アートボードの追加（プリセット・カスタムサイズ選択可）
  * - アートボードの選択・切替（キャンバス下部バー＆右パネルタブ）
  * - 複製・名前変更・削除
@@ -14,6 +15,7 @@ ThumbStudio.registerPlugin({
     mount(pane, api) {
       const PRESETS = [
         { label: '現在と同じサイズ', w: 0, h: 0 },
+        { label: 'デフォルト正方形 (500×500)', w: 500, h: 500 },
         { label: 'YouTube サムネイル (1280×720)', w: 1280, h: 720 },
         { label: 'SNS 正方形 (1080×1080)', w: 1080, h: 1080 },
         { label: 'X 投稿画像 (1200×675)', w: 1200, h: 675 },
@@ -28,14 +30,30 @@ ThumbStudio.registerPlugin({
 
       const makeId = () => 'ab_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
 
+      function syncCanvasTabUI(w, h, bg) {
+        const cvW = document.getElementById('cv-w');
+        const cvH = document.getElementById('cv-h');
+        const cvBg = document.getElementById('cv-bg');
+        const cvPreset = document.getElementById('cv-preset');
+        if (cvW && w) cvW.value = w;
+        if (cvH && h) cvH.value = h;
+        if (cvBg && bg && bg !== 'transparent') cvBg.value = bg;
+        if (cvPreset && w && h) {
+          const key = `${w}x${h}`;
+          if ([...cvPreset.options].some(o => o.value === key)) {
+            cvPreset.value = key;
+          }
+        }
+      }
+
       // 初回のアートボードを現在のキャンバス状態から生成
       function ensureInitialized() {
         if (boards.length > 0) return;
         const first = {
           id: makeId(),
           name: 'アートボード 1',
-          width: api.state.width || 1000,
-          height: api.state.height || 1000,
+          width: api.state.width || 500,
+          height: api.state.height || 500,
           bgColor: api.state.bgColor || '#ffffff',
           objects: api.state.objects || []
         };
@@ -65,6 +83,7 @@ ThumbStudio.registerPlugin({
         api.state.objects = target.objects;
         api.state.selectedIds = [];
         api.setArtboard(target.width, target.height, target.bgColor);
+        syncCanvasTabUI(target.width, target.height, target.bgColor);
         renderAll();
       }
 
@@ -75,8 +94,8 @@ ThumbStudio.registerPlugin({
         const newBoard = {
           id: makeId(),
           name: customName || `アートボード ${boardSeq}`,
-          width: w || api.state.width || 1000,
-          height: h || api.state.height || 1000,
+          width: w || api.state.width || 500,
+          height: h || api.state.height || 500,
           bgColor,
           objects: []
         };
@@ -85,6 +104,7 @@ ThumbStudio.registerPlugin({
         api.state.objects = newBoard.objects;
         api.state.selectedIds = [];
         api.setArtboard(newBoard.width, newBoard.height, newBoard.bgColor);
+        syncCanvasTabUI(newBoard.width, newBoard.height, newBoard.bgColor);
         renderAll();
       }
 
@@ -112,6 +132,7 @@ ThumbStudio.registerPlugin({
         api.state.objects = copy.objects;
         api.state.selectedIds = [];
         api.setArtboard(copy.width, copy.height, copy.bgColor);
+        syncCanvasTabUI(copy.width, copy.height, copy.bgColor);
         renderAll();
       }
 
@@ -132,6 +153,7 @@ ThumbStudio.registerPlugin({
           api.state.objects = next.objects;
           api.state.selectedIds = [];
           api.setArtboard(next.width, next.height, next.bgColor);
+          syncCanvasTabUI(next.width, next.height, next.bgColor);
         }
         renderAll();
       }
@@ -224,8 +246,8 @@ ThumbStudio.registerPlugin({
               <select id="ab-preset-sel" style="width:100%;">${presetOptions}</select>
             </div>
             <div id="ab-custom-size" class="field-row" style="display:none;">
-              <div class="field"><label>幅 (px)</label><input type="number" id="ab-new-w" value="1080" min="50" max="6000"></div>
-              <div class="field"><label>高さ (px)</label><input type="number" id="ab-new-h" value="1080" min="50" max="6000"></div>
+              <div class="field"><label>幅 (px)</label><input type="number" id="ab-new-w" value="500" min="50" max="6000"></div>
+              <div class="field"><label>高さ (px)</label><input type="number" id="ab-new-h" value="500" min="50" max="6000"></div>
             </div>
             <button type="button" class="btn btn-primary" id="ab-add-btn">
               <i class="fa-solid fa-plus"></i> アートボードを追加
@@ -253,8 +275,8 @@ ThumbStudio.registerPlugin({
           if (p.w === 0) {
             addBoard(api.state.width, api.state.height, '#ffffff');
           } else if (p.w === -1) {
-            const cw = Math.max(50, Number(pane.querySelector('#ab-new-w').value) || 1080);
-            const ch = Math.max(50, Number(pane.querySelector('#ab-new-h').value) || 1080);
+            const cw = Math.max(50, Number(pane.querySelector('#ab-new-w').value) || 500);
+            const ch = Math.max(50, Number(pane.querySelector('#ab-new-h').value) || 500);
             addBoard(cw, ch, '#ffffff');
           } else {
             addBoard(p.w, p.h, '#ffffff');
