@@ -1,5 +1,6 @@
 /**
  * スタート画面（ホーム）・最近のプロジェクト・自動保存プラグイン（PIXELIA用）
+ * - デフォルト正方形 (500×500) プリセット追加
  * - 起動時チラつき防止（HTML側の初期オーバーレイをそのまま再利用）
  * - ヘッダー左上ロゴクリックでトップページへ戻る機能
  * - 2分ごとの自動保存（オートセーブ）＆ 縮小プレビュー付き履歴管理
@@ -17,11 +18,28 @@ ThumbStudio.registerPlugin({
     let currentProjectName = '無題のプロジェクト';
 
     const PRESETS = [
+      { label: 'デフォルト正方形', w: 500, h: 500, icon: 'fa-regular fa-square' },
       { label: 'YouTube サムネイル', w: 1280, h: 720, icon: 'fa-brands fa-youtube' },
       { label: 'SNS 正方形バナー', w: 1080, h: 1080, icon: 'fa-regular fa-square' },
       { label: 'X (Twitter) 投稿画像', w: 1200, h: 675, icon: 'fa-solid fa-image' },
       { label: '縦長ストーリー / リール', w: 1080, h: 1920, icon: 'fa-solid fa-mobile-screen' }
     ];
+
+    function syncCanvasTabUI(w, h, bg) {
+      const cvW = document.getElementById('cv-w');
+      const cvH = document.getElementById('cv-h');
+      const cvBg = document.getElementById('cv-bg');
+      const cvPreset = document.getElementById('cv-preset');
+      if (cvW && w) cvW.value = w;
+      if (cvH && h) cvH.value = h;
+      if (cvBg && bg && bg !== 'transparent') cvBg.value = bg;
+      if (cvPreset && w && h) {
+        const key = `${w}x${h}`;
+        if ([...cvPreset.options].some(o => o.value === key)) {
+          cvPreset.value = key;
+        }
+      }
+    }
 
     function createThumbnailDataUrl() {
       try {
@@ -119,8 +137,8 @@ ThumbStudio.registerPlugin({
       currentProjectId = isFromAutoSave ? ('proj_' + Date.now()) : (data.id || ('proj_' + Date.now()));
       currentProjectName = isFromAutoSave ? '復元されたプロジェクト' : (data.name || '無題のプロジェクト');
 
-      api.state.width = data.width || 1280;
-      api.state.height = data.height || 720;
+      api.state.width = data.width || 500;
+      api.state.height = data.height || 500;
       api.state.bgColor = data.bgColor || '#ffffff';
       api.state.objects = Array.isArray(data.objects) ? JSON.parse(JSON.stringify(data.objects)) : [];
       api.state.selectedIds = [];
@@ -128,9 +146,9 @@ ThumbStudio.registerPlugin({
       if (api.setArtboard) {
         api.setArtboard(api.state.width, api.state.height, api.state.bgColor);
       }
+      syncCanvasTabUI(api.state.width, api.state.height, api.state.bgColor);
       api.pushHistory();
       api.updateAllUI();
-      if (api.fitArtboard) api.fitArtboard();
     }
 
     // HTML側に初期配置されたオーバーレイがあれば再利用（チラつき防止）
@@ -140,8 +158,7 @@ ThumbStudio.registerPlugin({
       overlay.id = 'pixelia-home-overlay';
       overlay.style.cssText = `
         position: fixed; inset: 0; z-index: 9999;
-        background: rgba(15, 23, 42, 0.96);
-        backdrop-filter: blur(8px);
+        background: rgba(15, 23, 42, 0.96); backdrop-filter: blur(8px);
         display: flex; align-items: center; justify-content: center;
         padding: 20px; overflow-y: auto;
       `;
@@ -237,7 +254,7 @@ ThumbStudio.registerPlugin({
             <div style="font-size: 12px; font-weight: 700; color: var(--text-muted); margin-bottom: 8px;">
               新規作成（キャンバスサイズを選択）
             </div>
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px;">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px;">
               ${presetHtml}
             </div>
           </div>
@@ -273,9 +290,9 @@ ThumbStudio.registerPlugin({
           api.state.objects = [];
           api.state.selectedIds = [];
           api.setArtboard(w, h, '#ffffff');
+          syncCanvasTabUI(w, h, '#ffffff');
           api.pushHistory();
           api.updateAllUI();
-          if (api.fitArtboard) api.fitArtboard();
           closeHome();
         };
       });
@@ -346,7 +363,6 @@ ThumbStudio.registerPlugin({
       logoEl.style.cursor = 'pointer';
       logoEl.title = 'トップページ（ホーム）へ戻る';
       logoEl.addEventListener('click', (e) => {
-        // ロゴ内に別ボタンがある場合の誤爆を防止
         if (e.target.closest('button') && e.target !== logoEl) return;
         openHome();
       });
