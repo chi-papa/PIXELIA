@@ -1,6 +1,8 @@
 /**
  * キャンバス設定＆三分割グリッド・セーフエリアプラグイン
- * - デフォルト正方形 (500×500) プリセット追加
+ * - デフォルト正方形 (500×500) プリセット対応
+ * - アートボード幅・高さの縦横比ロック機能
+ * - 外部からのサイズ変更（写真フィット・アートボード切替）との自動UI同期
  */
 ThumbStudio.registerPlugin({
   id: 'v2-canvas-tab',
@@ -35,6 +37,9 @@ ThumbStudio.registerPlugin({
       const initH = api.state.height || 1000;
       const initKey = `${initW}x${initH}`;
 
+      let aspectLocked = true;
+      let baseRatio = initW / Math.max(1, initH);
+
       container.innerHTML = `
         <div class="field">
           <label>サイズプリセット</label>
@@ -47,9 +52,12 @@ ThumbStudio.registerPlugin({
             <option value="800x800" ${initKey === '800x800' ? 'selected' : ''}>正方形 800 × 800</option>
           </select>
         </div>
-        <div class="field-row">
-          <div class="field"><label>幅 (px)</label><input type="number" id="cv-w" value="${initW}"></div>
-          <div class="field"><label>高さ (px)</label><input type="number" id="cv-h" value="${initH}"></div>
+        <div style="display:grid; grid-template-columns: 1fr auto 1fr; gap:6px; align-items:end;">
+          <div class="field"><label>幅 (px)</label><input type="number" id="cv-w" min="50" value="${initW}"></div>
+          <button type="button" class="btn btn-sm btn-primary" id="cv-lock-ratio" title="縦横比をロック（ON/OFF）" style="height:26px; padding:0 7px;">
+            <i class="fa-solid fa-link"></i>
+          </button>
+          <div class="field"><label>高さ (px)</label><input type="number" id="cv-h" min="50" value="${initH}"></div>
         </div>
         <button class="btn" id="cv-apply">カスタムサイズを適用</button>
         <div class="field-row" style="border-top:1px solid var(--border); padding-top:8px;">
@@ -65,22 +73,72 @@ ThumbStudio.registerPlugin({
       const preset = container.querySelector('#cv-preset');
       const wEl = container.querySelector('#cv-w');
       const hEl = container.querySelector('#cv-h');
+      const lockBtn = container.querySelector('#cv-lock-ratio');
       const bgEl = container.querySelector('#cv-bg');
       const transEl = container.querySelector('#cv-trans');
       const gridEl = container.querySelector('#cv-grid');
+
+      function updateLockUI() {
+        lockBtn.classList.toggle('btn-primary', aspectLocked);
+        lockBtn.innerHTML = aspectLocked
+          ? '<i class="fa-solid fa-link"></i>'
+          : '<i class="fa-solid fa-link-slash"></i>';
+        lockBtn.title = aspectLocked ? '縦横比ロック：ON（クリックで解除）' : '縦横比ロック：OFF（クリックで固定）';
+      }
+
+      function applyCustomSize() {
+        const w = Math.max(50, Math.round(Number(wEl.value) || 500));
+        const h = Math.max(50, Math.round(Number(hEl.value) || 500));
+        wEl.value = w;
+        hEl.value = h;
+        baseRatio = w / Math.max(1, h);
+        api.setArtboard(w, h);
+      }
+
+      lockBtn.onclick = () => {
+        aspectLocked = !aspectLocked;
+        if (aspectLocked) {
+          const curW = Math.max(1, Number(wEl.value) || api.state.width || 500);
+          const curH = Math.max(1, Number(hEl.value) || api.state.height || 500);
+          baseRatio = curW / curH;
+        }
+        updateLockUI();
+      };
+
+      wEl.addEventListener('input', () => {
+        if (!aspectLocked) return;
+        const w = Number(wEl.value);
+        if (w > 0) {
+          hEl.value = Math.max(1, Math.round(w / baseRatio));
+        }
+      });
+
+      hEl.addEventListener('input', () => {
+        if (!aspectLocked) return;
+        const h = Number(hEl.value);
+        if (h > 0) {
+          wEl.value = Math.max(1, Math.round(h * baseRatio));
+        }
+      });
+
+      [wEl, hEl].forEach(el => {
+        el.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            applyCustomSize();
+          }
+        });
+      });
 
       preset.addEventListener('change', () => {
         const [w, h] = preset.value.split('x').map(Number);
         wEl.value = w;
         hEl.value = h;
+        baseRatio = w / Math.max(1, h);
         api.setArtboard(w, h);
       });
 
-      container.querySelector('#cv-apply').onclick = () => {
-        const w = Math.max(100, Number(wEl.value) || 500);
-        const h = Math.max(100, Number(hEl.value) || 500);
-        api.setArtboard(w, h);
-      };
+      container.querySelector('#cv-apply').onclick = applyCustomSize;
 
       bgEl.addEventListener('input', () => api.setArtboard(null, null, bgEl.value));
 
@@ -95,6 +153,30 @@ ThumbStudio.registerPlugin({
         gridEl.textContent = `三分割グリッド＆セーフエリア：${api.state.showGrid ? 'ON' : 'OFF'}`;
         api.render();
       };
+
+      // 外部（写真フィット・アートボード切替・Undo/Redo）からのUI同期用API
+      api.syncCanvasUI = () => {
+        const w = api.state.width || 500;
+        const h = api.state.height || 500;
+        const isEditingSize = document.activeElement === wEl || document.activeElement === hEl;
+        if (!isEditingSize) {
+          wEl.value = w;
+          hEl.value = h;
+          baseRatio = w / Math.max(1, h);
+        }
+        const key = `${w}x${h}`;
+        if ([...preset.options].some(o => o.value === key)) {
+          preset.value = key;
+        }
+        if (api.state.bgColor === 'transparent') {
+          transEl.textContent = '透過解除';
+        } else {
+          if (api.state.bgColor) bgEl.value = api.state.bgColor;
+          transEl.textContent = '透過にする';
+        }
+      };
+
+      updateLockUI();
     }
   }
 });
