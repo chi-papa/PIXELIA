@@ -1,7 +1,7 @@
 /**
  * テキストレイヤープラグイン（PIXELIA用）
  * - 横幅維持＋自動折り返し＆高さ(H)自動調整 / 右上フローティング「フィット」ボタン
- * - テキストボックス背景色（なし切替対応）・背景角丸・背景余白（パディング）
+ * - テキストボックス背景色（ON/OFF切替対応）・背景角丸・背景余白（パディング）
  * - Google Fonts 対応 / 縦横揃え / フチ文字 / テキストシャドウプリセット
  */
 ThumbStudio.registerPlugin({
@@ -277,6 +277,7 @@ ThumbStudio.registerPlugin({
         strokeColor: '#ffffff',
         strokeWidth: 0,
         bgColor: 'transparent',
+        lastBgColor: '#fde047',
         bgRadius: 0,
         bgPadding: 12,
         align: 'center',
@@ -414,8 +415,8 @@ ThumbStudio.registerPlugin({
       `<option value='${f.family}' ${obj.fontFamily === f.family ? 'selected' : ''}>${f.name}</option>`
     ).join('');
     const curValign = obj.vAlign || 'top';
-    const isBgTrans = !obj.bgColor || obj.bgColor === 'transparent';
-    const bgVal = isBgTrans ? '#1e293b' : obj.bgColor;
+    const hasBg = !!(obj.bgColor && obj.bgColor !== 'transparent');
+    const bgVal = hasBg ? obj.bgColor : (obj.lastBgColor || '#fde047');
 
     bar.innerHTML = `
       <div class="ctx-group">
@@ -433,8 +434,8 @@ ThumbStudio.registerPlugin({
       </div>
       <div class="ctx-group">
         <span class="ctx-label">背景</span>
-        <input type="color" id="ctx-t-bg" value="${bgVal}" style="width:28px; height:24px; opacity:${isBgTrans ? 0.35 : 1};" title="テキスト枠の背景色">
-        <button class="btn btn-sm ${isBgTrans ? 'btn-primary' : ''}" id="ctx-t-bg-none" title="背景色を透明（なし）にする">なし</button>
+        <button type="button" class="btn btn-sm ${hasBg ? 'btn-primary' : ''}" id="ctx-t-bg-toggle" title="背景色のON/OFFを切り替え">${hasBg ? 'ON' : 'OFF'}</button>
+        <input type="color" id="ctx-t-bg" value="${bgVal}" style="width:28px; height:24px;" title="背景色を選択（選ぶと自動でON）">
       </div>
       <div class="ctx-group">
         <button class="btn btn-sm ${obj.align === 'left' ? 'btn-primary' : ''}" data-al="left" title="左揃え">左</button>
@@ -462,24 +463,29 @@ ThumbStudio.registerPlugin({
     });
 
     const bgEl = bar.querySelector('#ctx-t-bg');
-    const bgNoneBtn = bar.querySelector('#ctx-t-bg-none');
+    const bgToggleBtn = bar.querySelector('#ctx-t-bg-toggle');
     bgEl.addEventListener('input', () => {
       obj.bgColor = bgEl.value;
+      obj.lastBgColor = bgEl.value;
       if (obj.bgPadding === undefined) obj.bgPadding = 12;
-      bgEl.style.opacity = '1';
-      bgNoneBtn.classList.remove('btn-primary');
+      bgToggleBtn.textContent = 'ON';
+      bgToggleBtn.classList.add('btn-primary');
       api.render();
     });
     bgEl.addEventListener('change', () => {
+      obj.bgColor = bgEl.value;
+      obj.lastBgColor = bgEl.value;
       api.pushHistory();
-      api.renderProperties();
+      api.updateAllUI();
     });
-    bgNoneBtn.onclick = () => {
-      if (!obj.bgColor || obj.bgColor === 'transparent') {
-        obj.bgColor = bgEl.value;
-        if (obj.bgPadding === undefined) obj.bgPadding = 12;
-      } else {
+    bgToggleBtn.onclick = () => {
+      if (obj.bgColor && obj.bgColor !== 'transparent') {
+        obj.lastBgColor = obj.bgColor;
         obj.bgColor = 'transparent';
+      } else {
+        obj.bgColor = bgEl.value || obj.lastBgColor || '#fde047';
+        obj.lastBgColor = obj.bgColor;
+        if (obj.bgPadding === undefined) obj.bgPadding = 12;
       }
       api.pushHistory();
       api.updateAllUI();
@@ -515,8 +521,8 @@ ThumbStudio.registerPlugin({
     ).join('');
     const presets = api.getTextShadowPresets ? api.getTextShadowPresets() : {};
     const curValign = obj.vAlign || 'top';
-    const isBgTrans = !obj.bgColor || obj.bgColor === 'transparent';
-    const bgVal = isBgTrans ? '#1e293b' : obj.bgColor;
+    const hasBg = !!(obj.bgColor && obj.bgColor !== 'transparent');
+    const bgVal = hasBg ? obj.bgColor : (obj.lastBgColor || '#fde047');
 
     const shadowBtnsHtml = Object.entries(presets).map(([key, p]) =>
       `<button type="button" class="btn btn-sm" data-shadow-preset="${key}" style="flex:1; font-size:10px; padding:4px 2px;">${p.label}</button>`
@@ -573,17 +579,17 @@ ThumbStudio.registerPlugin({
         <div class="field">
           <label>背景色</label>
           <div style="display:flex; gap:4px; align-items:center;">
-            <input type="color" id="txt-bg" value="${bgVal}" style="opacity:${isBgTrans ? 0.35 : 1};">
-            <button type="button" class="btn btn-sm ${isBgTrans ? 'btn-primary' : ''}" id="txt-bg-none" style="white-space:nowrap;">なし</button>
+            <button type="button" class="btn btn-sm ${hasBg ? 'btn-primary' : ''}" id="txt-bg-toggle" style="white-space:nowrap;">${hasBg ? 'ON' : 'OFF'}</button>
+            <input type="color" id="txt-bg" value="${bgVal}" title="背景色を選択（選ぶと自動でON）">
           </div>
         </div>
       </div>
-      ${isBgTrans ? '' : `
+      ${hasBg ? `
       <div class="field-row">
         <div class="field"><label>背景角丸 (px)</label><input type="number" id="txt-bg-rad" min="0" max="200" value="${obj.bgRadius || 0}"></div>
         <div class="field"><label>背景余白 (px)</label><input type="number" id="txt-bg-pad" min="0" max="100" value="${obj.bgPadding ?? 12}"></div>
       </div>
-      `}
+      ` : ''}
       <div class="field" style="border-top:1px solid var(--border); padding-top:8px;">
         <label>テキストシャドウ（プリセット）</label>
         <div style="display:flex; gap:4px; flex-wrap:wrap;">
@@ -615,24 +621,29 @@ ThumbStudio.registerPlugin({
     });
 
     const bgEl = container.querySelector('#txt-bg');
-    const bgNoneBtn = container.querySelector('#txt-bg-none');
+    const bgToggleBtn = container.querySelector('#txt-bg-toggle');
     bgEl.addEventListener('input', () => {
       obj.bgColor = bgEl.value;
+      obj.lastBgColor = bgEl.value;
       if (obj.bgPadding === undefined) obj.bgPadding = 12;
-      bgEl.style.opacity = '1';
-      bgNoneBtn.classList.remove('btn-primary');
+      bgToggleBtn.textContent = 'ON';
+      bgToggleBtn.classList.add('btn-primary');
       api.render();
     });
     bgEl.addEventListener('change', () => {
+      obj.bgColor = bgEl.value;
+      obj.lastBgColor = bgEl.value;
       api.pushHistory();
       api.updateAllUI();
     });
-    bgNoneBtn.onclick = () => {
-      if (!obj.bgColor || obj.bgColor === 'transparent') {
-        obj.bgColor = bgEl.value;
-        if (obj.bgPadding === undefined) obj.bgPadding = 12;
-      } else {
+    bgToggleBtn.onclick = () => {
+      if (obj.bgColor && obj.bgColor !== 'transparent') {
+        obj.lastBgColor = obj.bgColor;
         obj.bgColor = 'transparent';
+      } else {
+        obj.bgColor = bgEl.value || obj.lastBgColor || '#fde047';
+        obj.lastBgColor = obj.bgColor;
+        if (obj.bgPadding === undefined) obj.bgPadding = 12;
       }
       api.pushHistory();
       api.updateAllUI();
