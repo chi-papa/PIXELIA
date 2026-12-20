@@ -1,9 +1,8 @@
 /**
- * テキストレイヤープラグイン（PIXELIA用・17書体・白文字インライン編集・縦揃え対応版）
- * - 横幅はアートボード基準を維持し、文字量に応じて自動折り返し＋高さ(H)を自動調整
- * - ダブルクリック入力時は白文字＋見やすいサイズ・余裕のある枠で編集可能
- * - テキスト選択時、ボックス右上にフローティング「フィット」ボタンを表示
- * - Google Fonts対応（17選） / 上部バー縦位置揃え / テキストシャドウプリセット
+ * テキストレイヤープラグイン（PIXELIA用）
+ * - 横幅維持＋自動折り返し＆高さ(H)自動調整 / 右上フローティング「フィット」ボタン
+ * - テキストボックス背景色（なし切替対応）・背景角丸・背景余白（パディング）
+ * - Google Fonts 対応 / 縦横揃え / フチ文字 / テキストシャドウプリセット
  */
 ThumbStudio.registerPlugin({
   id: 'v2-text-layer',
@@ -13,21 +12,36 @@ ThumbStudio.registerPlugin({
 
   init(api) {
     const FONT_LIST = [
+      // --- ゴシック・モダン ---
       { name: 'Noto Sans JP (ゴシック)', family: '"Noto Sans JP", sans-serif', weight: '700', url: 'https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;900&display=swap' },
-      { name: 'Noto Serif JP (明朝)', family: '"Noto Serif JP", serif', weight: '700', url: 'https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@400;700&display=swap' },
+      { name: 'IBM Plex Sans JP (モダンゴシック)', family: '"IBM Plex Sans JP", sans-serif', weight: '700', url: 'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;700&display=swap' },
+      { name: 'Zen Kaku Gothic New (洗練ゴシック)', family: '"Zen Kaku Gothic New", sans-serif', weight: '700', url: 'https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700;900&display=swap' },
+
+      // --- 高級感・明朝・上品系 ---
+      { name: 'Noto Serif JP (王道明朝)', family: '"Noto Serif JP", serif', weight: '400', url: 'https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@400;700&display=swap' },
+      { name: 'Shippori Mincho (しっぽり明朝)', family: '"Shippori Mincho", serif', weight: '400', url: 'https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@400;700;800&display=swap' },
+      { name: 'Shippori Mincho B1 (高級見出し明朝)', family: '"Shippori Mincho B1", serif', weight: '700', url: 'https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@400;700;800&display=swap' },
+      { name: 'Zen Old Mincho (クラシック明朝)', family: '"Zen Old Mincho", serif', weight: '400', url: 'https://fonts.googleapis.com/css2?family=Zen+Old+Mincho:wght@400;700;900&display=swap' },
+      { name: 'Kaisei Opti (モダン高級明朝)', family: '"Kaisei Opti", serif', weight: '400', url: 'https://fonts.googleapis.com/css2?family=Kaisei+Opti:wght@400;700&display=swap' },
+      { name: 'Kaisei Tokumin (極太高級明朝)', family: '"Kaisei Tokumin", serif', weight: '700', url: 'https://fonts.googleapis.com/css2?family=Kaisei+Tokumin:wght@400;700;800&display=swap' },
+      { name: 'Kaisei Decol (おしゃれ装飾明朝)', family: '"Kaisei Decol", serif', weight: '700', url: 'https://fonts.googleapis.com/css2?family=Kaisei+Decol:wght@400;700&display=swap' },
+      { name: 'Hina Mincho (アンティーク明朝)', family: '"Hina Mincho", serif', weight: '400', url: 'https://fonts.googleapis.com/css2?family=Hina+Mincho&display=swap' },
+      { name: 'Klee One (上品・硬筆明朝)', family: '"Klee One", cursive', weight: '400', url: 'https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&display=swap' },
+      { name: 'Zen Kurenaido (上品手書き風)', family: '"Zen Kurenaido", sans-serif', weight: '400', url: 'https://fonts.googleapis.com/css2?family=Zen+Kurenaido&display=swap' },
+      { name: 'Yuji Boku (筆文字・和風高級)', family: '"Yuji Boku", serif', weight: '400', url: 'https://fonts.googleapis.com/css2?family=Yuji+Boku&display=swap' },
+
+      // --- 丸ゴシック・ポップ・インパクト ---
       { name: 'M PLUS Rounded 1c (丸ゴシック)', family: '"M PLUS Rounded 1c", sans-serif', weight: '700', url: 'https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@700;900&display=swap' },
+      { name: 'Zen Maru Gothic (丸ゴシック)', family: '"Zen Maru Gothic", sans-serif', weight: '700', url: 'https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@700;900&display=swap' },
+      { name: 'Kiwi Maru (ゆるかわ丸文字)', family: '"Kiwi Maru", serif', weight: '500', url: 'https://fonts.googleapis.com/css2?family=Kiwi+Maru:wght@400;500&display=swap' },
       { name: 'Dela Gothic One (超極太見出し)', family: '"Dela Gothic One", sans-serif', weight: '400', url: 'https://fonts.googleapis.com/css2?family=Dela+Gothic+One&display=swap' },
       { name: 'Potta One (極太ポップ・存在感)', family: '"Potta One", sans-serif', weight: '400', url: 'https://fonts.googleapis.com/css2?family=Potta+One&display=swap' },
-      { name: 'Zen Maru Gothic (丸ゴシック)', family: '"Zen Maru Gothic", sans-serif', weight: '700', url: 'https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@700;900&display=swap' },
-      { name: 'Zen Kaku Gothic New (モダンゴシック)', family: '"Zen Kaku Gothic New", sans-serif', weight: '700', url: 'https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700;900&display=swap' },
       { name: 'Reggae One (ポップ手書き風)', family: '"Reggae One", sans-serif', weight: '400', url: 'https://fonts.googleapis.com/css2?family=Reggae+One&display=swap' },
       { name: 'RocknRoll One (レトロインパクト)', family: '"RocknRoll One", sans-serif', weight: '400', url: 'https://fonts.googleapis.com/css2?family=RocknRoll+One&display=swap' },
       { name: 'Rampart One (立体・縁取り風)', family: '"Rampart One", sans-serif', weight: '400', url: 'https://fonts.googleapis.com/css2?family=Rampart+One&display=swap' },
-      { name: 'Kaisei Decol (おしゃれ装飾明朝)', family: '"Kaisei Decol", serif', weight: '700', url: 'https://fonts.googleapis.com/css2?family=Kaisei+Decol:wght@400;700&display=swap' },
-      { name: 'Kiwi Maru (ゆるかわ丸文字)', family: '"Kiwi Maru", serif', weight: '500', url: 'https://fonts.googleapis.com/css2?family=Kiwi+Maru:wght@400;500&display=swap' },
-      { name: 'Zen Kurenaido (上品手書き風)', family: '"Zen Kurenaido", sans-serif', weight: '400', url: 'https://fonts.googleapis.com/css2?family=Zen+Kurenaido&display=swap' },
-      { name: 'Yuji Boku (筆文字・和風)', family: '"Yuji Boku", serif', weight: '400', url: 'https://fonts.googleapis.com/css2?family=Yuji+Boku&display=swap' },
-      { name: 'Hina Mincho (アンティーク明朝)', family: '"Hina Mincho", serif', weight: '400', url: 'https://fonts.googleapis.com/css2?family=Hina+Mincho&display=swap' },
+
+      // --- 欧文 ---
+      { name: 'Inter (欧文・UI/モダン)', family: '"Inter", sans-serif', weight: '700', url: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap' },
       { name: 'Montserrat (欧文・数字用)', family: '"Montserrat", sans-serif', weight: '900', url: 'https://fonts.googleapis.com/css2?family=Montserrat:wght@700;900&display=swap' },
       { name: 'Oswald (欧文インパクト)', family: '"Oswald", sans-serif', weight: '700', url: 'https://fonts.googleapis.com/css2?family=Oswald:wght@600;700&display=swap' }
     ];
@@ -74,8 +88,9 @@ ThumbStudio.registerPlugin({
       floatFitBtn.title = '枠をテキスト実寸にぴったり合わせる';
       floatFitBtn.innerHTML = '<i class="fa-solid fa-compress"></i> フィット';
       floatFitBtn.style.cssText = `
-        position: fixed; z-index: 900; display: none; align-items: center; gap: 4px;
-        padding: 3px 8px; border-radius: 4px; border: 1px solid #4f8cff;
+        position: fixed; z-index: 900; display: none;
+        align-items: center; gap: 4px; padding: 3px 8px;
+        border-radius: 4px; border: 1px solid #4f8cff;
         background: rgba(15, 23, 42, 0.92); color: #ffffff;
         font-size: 11px; font-weight: 600; cursor: pointer;
         box-shadow: 0 2px 8px rgba(0,0,0,0.35);
@@ -92,11 +107,18 @@ ThumbStudio.registerPlugin({
       document.body.appendChild(floatFitBtn);
     }
 
+    function getBgPad(obj) {
+      const hasBg = obj.bgColor && obj.bgColor !== 'transparent';
+      if (!hasBg) return 0;
+      return Math.max(0, Number(obj.bgPadding ?? 12));
+    }
+
     // ボックス幅に合わせて自動折り返しした行配列を返す
     api.getWrappedTextLines = function(ctx, obj, overrideMaxW = null) {
       const rawLines = String(obj.text || '').split('\n');
       const baseW = overrideMaxW !== null ? overrideMaxW : (obj.w || 200);
-      const maxW = Math.max(20, baseW - (obj.strokeWidth || 0) * 2);
+      const pad = getBgPad(obj);
+      const maxW = Math.max(20, baseW - (obj.strokeWidth || 0) * 2 - pad * 2);
       const result = [];
 
       for (const para of rawLines) {
@@ -134,7 +156,8 @@ ThumbStudio.registerPlugin({
       const lines = api.getWrappedTextLines(ctx, obj, obj.w);
       ctx.restore();
 
-      const padY = Math.max(12, (obj.strokeWidth || 0) * 2 + 8);
+      const bgPad = getBgPad(obj);
+      const padY = Math.max(12, (obj.strokeWidth || 0) * 2 + 8) + bgPad * 2;
       const requiredH = Math.ceil((lines.length - 1) * lh + fontSize + padY);
       obj.h = Math.max(Math.ceil(fontSize + padY), requiredH);
 
@@ -167,8 +190,9 @@ ThumbStudio.registerPlugin({
       }
       ctx.restore();
 
-      const padX = Math.max(12, (obj.strokeWidth || 0) * 2 + 8);
-      const padY = Math.max(10, (obj.strokeWidth || 0) * 2 + 4);
+      const bgPad = getBgPad(obj);
+      const padX = Math.max(12, (obj.strokeWidth || 0) * 2 + 8) + bgPad * 2;
+      const padY = Math.max(10, (obj.strokeWidth || 0) * 2 + 4) + bgPad * 2;
       const newW = Math.ceil(maxLineW + padX);
       const newH = Math.ceil((lines.length - 1) * lh + fontSize + padY);
 
@@ -252,6 +276,9 @@ ThumbStudio.registerPlugin({
         color: '#111111',
         strokeColor: '#ffffff',
         strokeWidth: 0,
+        bgColor: 'transparent',
+        bgRadius: 0,
+        bgPadding: 12,
         align: 'center',
         vAlign: 'middle',
         lineHeight: 1.25,
@@ -267,7 +294,6 @@ ThumbStudio.registerPlugin({
 
   onDoubleClick(obj, api) {
     const editor = document.getElementById('inline-editor');
-    if (!editor) return;
     const pt = api.worldToScreen(obj.x, obj.y);
     const zoom = api.state.zoom || 1;
     const w = Math.max(240, Math.round(obj.w * zoom));
@@ -287,8 +313,6 @@ ThumbStudio.registerPlugin({
     editor.style.lineHeight = '1.35';
     editor.style.letterSpacing = '0px';
     editor.style.textAlign = obj.align || 'center';
-    editor.style.color = '#ffffff';
-    editor.style.background = 'rgba(20, 22, 27, 0.92)';
     editor.style.padding = '6px';
     editor.style.display = 'block';
     editor.focus();
@@ -307,14 +331,12 @@ ThumbStudio.registerPlugin({
         api.updateAllUI();
       }
     };
-
     const onKey = (e) => {
       if (e.key === 'Escape' || (e.ctrlKey && e.key === 'Enter')) {
         e.preventDefault();
         finish();
       }
     };
-
     editor.addEventListener('blur', finish);
     editor.addEventListener('keydown', onKey);
   },
@@ -323,6 +345,30 @@ ThumbStudio.registerPlugin({
     if (api && api.loadGoogleFont && obj.fontFamily) {
       api.loadGoogleFont(obj.fontFamily);
     }
+
+    const hasBg = obj.bgColor && obj.bgColor !== 'transparent';
+    const bgPad = hasBg ? Math.max(0, Number(obj.bgPadding ?? 12)) : 0;
+
+    // 1. 背景ボックス描画（テキストシャドウが背景ににじまないよう分離）
+    if (hasBg) {
+      ctx.save();
+      ctx.shadowColor = 'transparent';
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 0;
+      ctx.fillStyle = obj.bgColor;
+      const r = Math.min(Math.max(0, Number(obj.bgRadius) || 0), obj.w / 2, obj.h / 2);
+      ctx.beginPath();
+      if (r > 0 && ctx.roundRect) {
+        ctx.roundRect(obj.x, obj.y, obj.w, obj.h, r);
+      } else {
+        ctx.rect(obj.x, obj.y, obj.w, obj.h);
+      }
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 2. テキスト描画
     const fontSize = obj.fontSize || 48;
     const lh = fontSize * (obj.lineHeight || 1.25);
     ctx.font = `${obj.fontWeight || '700'} ${fontSize}px ${obj.fontFamily || '"Noto Sans JP", sans-serif'}`;
@@ -336,17 +382,17 @@ ThumbStudio.registerPlugin({
       ? api.getWrappedTextLines(ctx, obj)
       : String(obj.text || '').split('\n');
 
-    let tx = obj.x;
+    let tx = obj.x + bgPad;
     if (obj.align === 'center') tx = obj.x + obj.w / 2;
-    else if (obj.align === 'right') tx = obj.x + obj.w;
+    else if (obj.align === 'right') tx = obj.x + obj.w - bgPad;
 
     const totalHeight = (lines.length - 1) * lh + fontSize;
     const vAlign = obj.vAlign || 'top';
-    let startY = obj.y;
+    let startY = obj.y + bgPad;
     if (vAlign === 'middle') {
       startY = obj.y + (obj.h - totalHeight) / 2;
     } else if (vAlign === 'bottom') {
-      startY = obj.y + obj.h - totalHeight;
+      startY = obj.y + obj.h - totalHeight - bgPad;
     }
 
     lines.forEach((line, i) => {
@@ -368,10 +414,14 @@ ThumbStudio.registerPlugin({
       `<option value='${f.family}' ${obj.fontFamily === f.family ? 'selected' : ''}>${f.name}</option>`
     ).join('');
     const curValign = obj.vAlign || 'top';
+    const isBgTrans = !obj.bgColor || obj.bgColor === 'transparent';
+    const bgVal = isBgTrans ? '#1e293b' : obj.bgColor;
 
     bar.innerHTML = `
       <div class="ctx-group">
-        <select id="ctx-t-font" style="width:155px; font-size:11px;">${fontOptions}</select>
+        <select id="ctx-t-font" style="width:155px; font-size:11px;">
+          ${fontOptions}
+        </select>
         <input type="number" id="ctx-t-size" value="${obj.fontSize}" style="width:52px;" title="文字サイズ">
       </div>
       <div class="ctx-group">
@@ -380,6 +430,11 @@ ThumbStudio.registerPlugin({
         <span class="ctx-label">フチ</span>
         <input type="color" id="ctx-t-scol" value="${obj.strokeColor}" style="width:28px; height:24px;">
         <input type="number" id="ctx-t-sw" min="0" max="40" value="${obj.strokeWidth}" style="width:40px;">
+      </div>
+      <div class="ctx-group">
+        <span class="ctx-label">背景</span>
+        <input type="color" id="ctx-t-bg" value="${bgVal}" style="width:28px; height:24px; opacity:${isBgTrans ? 0.35 : 1};" title="テキスト枠の背景色">
+        <button class="btn btn-sm ${isBgTrans ? 'btn-primary' : ''}" id="ctx-t-bg-none" title="背景色を透明（なし）にする">なし</button>
       </div>
       <div class="ctx-group">
         <button class="btn btn-sm ${obj.align === 'left' ? 'btn-primary' : ''}" data-al="left" title="左揃え">左</button>
@@ -406,6 +461,30 @@ ThumbStudio.registerPlugin({
       }
     });
 
+    const bgEl = bar.querySelector('#ctx-t-bg');
+    const bgNoneBtn = bar.querySelector('#ctx-t-bg-none');
+    bgEl.addEventListener('input', () => {
+      obj.bgColor = bgEl.value;
+      if (obj.bgPadding === undefined) obj.bgPadding = 12;
+      bgEl.style.opacity = '1';
+      bgNoneBtn.classList.remove('btn-primary');
+      api.render();
+    });
+    bgEl.addEventListener('change', () => {
+      api.pushHistory();
+      api.renderProperties();
+    });
+    bgNoneBtn.onclick = () => {
+      if (!obj.bgColor || obj.bgColor === 'transparent') {
+        obj.bgColor = bgEl.value;
+        if (obj.bgPadding === undefined) obj.bgPadding = 12;
+      } else {
+        obj.bgColor = 'transparent';
+      }
+      api.pushHistory();
+      api.updateAllUI();
+    };
+
     const bind = (sel, key, num = false, adjustH = false) => {
       const el = bar.querySelector(sel);
       if (!el) return;
@@ -414,30 +493,18 @@ ThumbStudio.registerPlugin({
         if (adjustH && api.autoAdjustTextHeight) api.autoAdjustTextHeight(obj, false);
         else api.render();
       });
-      el.addEventListener('change', () => {
-        api.pushHistory();
-        api.renderProperties();
-      });
+      el.addEventListener('change', () => { api.pushHistory(); api.renderProperties(); });
     };
-
     bind('#ctx-t-size', 'fontSize', true, true);
     bind('#ctx-t-col', 'color');
     bind('#ctx-t-scol', 'strokeColor');
     bind('#ctx-t-sw', 'strokeWidth', true);
 
     bar.querySelectorAll('[data-al]').forEach(b => {
-      b.onclick = () => {
-        obj.align = b.dataset.al;
-        api.pushHistory();
-        api.updateAllUI();
-      };
+      b.onclick = () => { obj.align = b.dataset.al; api.pushHistory(); api.updateAllUI(); };
     });
     bar.querySelectorAll('[data-val]').forEach(b => {
-      b.onclick = () => {
-        obj.vAlign = b.dataset.val;
-        api.pushHistory();
-        api.updateAllUI();
-      };
+      b.onclick = () => { obj.vAlign = b.dataset.val; api.pushHistory(); api.updateAllUI(); };
     });
   },
 
@@ -448,6 +515,8 @@ ThumbStudio.registerPlugin({
     ).join('');
     const presets = api.getTextShadowPresets ? api.getTextShadowPresets() : {};
     const curValign = obj.vAlign || 'top';
+    const isBgTrans = !obj.bgColor || obj.bgColor === 'transparent';
+    const bgVal = isBgTrans ? '#1e293b' : obj.bgColor;
 
     const shadowBtnsHtml = Object.entries(presets).map(([key, p]) =>
       `<button type="button" class="btn btn-sm" data-shadow-preset="${key}" style="flex:1; font-size:10px; padding:4px 2px;">${p.label}</button>`
@@ -464,7 +533,8 @@ ThumbStudio.registerPlugin({
       </div>
       <div class="field-row">
         <div class="field"><label>サイズ (px)</label><input type="number" id="txt-size" value="${obj.fontSize}"></div>
-        <div class="field"><label>太さ</label>
+        <div class="field">
+          <label>太さ</label>
           <select id="txt-weight">
             <option value="400" ${obj.fontWeight === '400' ? 'selected' : ''}>標準 (400)</option>
             <option value="700" ${obj.fontWeight === '700' ? 'selected' : ''}>太字 (700)</option>
@@ -477,14 +547,16 @@ ThumbStudio.registerPlugin({
         <div class="field"><label>行間</label><input type="number" id="txt-lh" step="0.05" value="${obj.lineHeight || 1.25}"></div>
       </div>
       <div class="field-row">
-        <div class="field"><label>横揃え</label>
+        <div class="field">
+          <label>横揃え</label>
           <select id="txt-align">
             <option value="left" ${obj.align === 'left' ? 'selected' : ''}>左揃え</option>
             <option value="center" ${obj.align === 'center' ? 'selected' : ''}>中央揃え</option>
             <option value="right" ${obj.align === 'right' ? 'selected' : ''}>右揃え</option>
           </select>
         </div>
-        <div class="field"><label>縦揃え</label>
+        <div class="field">
+          <label>縦揃え</label>
           <select id="txt-valign">
             <option value="top" ${curValign === 'top' ? 'selected' : ''}>上揃え</option>
             <option value="middle" ${curValign === 'middle' ? 'selected' : ''}>上下中央</option>
@@ -498,10 +570,25 @@ ThumbStudio.registerPlugin({
       </div>
       <div class="field-row">
         <div class="field"><label>フチ太さ</label><input type="number" id="txt-sw" min="0" max="40" value="${obj.strokeWidth}"></div>
+        <div class="field">
+          <label>背景色</label>
+          <div style="display:flex; gap:4px; align-items:center;">
+            <input type="color" id="txt-bg" value="${bgVal}" style="opacity:${isBgTrans ? 0.35 : 1};">
+            <button type="button" class="btn btn-sm ${isBgTrans ? 'btn-primary' : ''}" id="txt-bg-none" style="white-space:nowrap;">なし</button>
+          </div>
+        </div>
       </div>
+      ${isBgTrans ? '' : `
+      <div class="field-row">
+        <div class="field"><label>背景角丸 (px)</label><input type="number" id="txt-bg-rad" min="0" max="200" value="${obj.bgRadius || 0}"></div>
+        <div class="field"><label>背景余白 (px)</label><input type="number" id="txt-bg-pad" min="0" max="100" value="${obj.bgPadding ?? 12}"></div>
+      </div>
+      `}
       <div class="field" style="border-top:1px solid var(--border); padding-top:8px;">
         <label>テキストシャドウ（プリセット）</label>
-        <div style="display:flex; gap:4px; flex-wrap:wrap;">${shadowBtnsHtml}</div>
+        <div style="display:flex; gap:4px; flex-wrap:wrap;">
+          ${shadowBtnsHtml}
+        </div>
       </div>
     `;
 
@@ -512,10 +599,7 @@ ThumbStudio.registerPlugin({
       if (api.autoAdjustTextHeight) api.autoAdjustTextHeight(obj, false);
       else api.render();
     });
-    txtVal.addEventListener('change', () => {
-      api.pushHistory();
-      api.updateAllUI();
-    });
+    txtVal.addEventListener('change', () => { api.pushHistory(); api.updateAllUI(); });
 
     const fontEl = container.querySelector('#txt-font');
     fontEl.addEventListener('change', () => {
@@ -530,29 +614,29 @@ ThumbStudio.registerPlugin({
       }
     });
 
-    const bind = (sel, key, num = false, adjustH = false) => {
-      const el = container.querySelector(sel);
-      if (!el) return;
-      el.addEventListener('input', () => {
-        obj[key] = num ? Number(el.value) : el.value;
-        if (adjustH && api.autoAdjustTextHeight) api.autoAdjustTextHeight(obj, false);
-        else api.render();
-      });
-      el.addEventListener('change', () => {
-        api.pushHistory();
-        api.renderContextBar();
-      });
+    const bgEl = container.querySelector('#txt-bg');
+    const bgNoneBtn = container.querySelector('#txt-bg-none');
+    bgEl.addEventListener('input', () => {
+      obj.bgColor = bgEl.value;
+      if (obj.bgPadding === undefined) obj.bgPadding = 12;
+      bgEl.style.opacity = '1';
+      bgNoneBtn.classList.remove('btn-primary');
+      api.render();
+    });
+    bgEl.addEventListener('change', () => {
+      api.pushHistory();
+      api.updateAllUI();
+    });
+    bgNoneBtn.onclick = () => {
+      if (!obj.bgColor || obj.bgColor === 'transparent') {
+        obj.bgColor = bgEl.value;
+        if (obj.bgPadding === undefined) obj.bgPadding = 12;
+      } else {
+        obj.bgColor = 'transparent';
+      }
+      api.pushHistory();
+      api.updateAllUI();
     };
-
-    bind('#txt-size', 'fontSize', true, true);
-    bind('#txt-weight', 'fontWeight');
-    bind('#txt-ls', 'letterSpacing', true, true);
-    bind('#txt-lh', 'lineHeight', true, true);
-    bind('#txt-align', 'align');
-    bind('#txt-valign', 'vAlign');
-    bind('#txt-color', 'color');
-    bind('#txt-sc', 'strokeColor');
-    bind('#txt-sw', 'strokeWidth', true);
 
     container.querySelectorAll('[data-shadow-preset]').forEach(btn => {
       btn.onclick = () => {
@@ -566,5 +650,27 @@ ThumbStudio.registerPlugin({
         api.updateAllUI();
       };
     });
+
+    const bind = (sel, key, num = false, adjustH = false) => {
+      const el = container.querySelector(sel);
+      if (!el) return;
+      el.addEventListener('input', () => {
+        obj[key] = num ? Number(el.value) : el.value;
+        if (adjustH && api.autoAdjustTextHeight) api.autoAdjustTextHeight(obj, false);
+        else api.render();
+      });
+      el.addEventListener('change', () => { api.pushHistory(); api.renderContextBar(); });
+    };
+    bind('#txt-size', 'fontSize', true, true);
+    bind('#txt-weight', 'fontWeight');
+    bind('#txt-ls', 'letterSpacing', true, true);
+    bind('#txt-lh', 'lineHeight', true, true);
+    bind('#txt-align', 'align');
+    bind('#txt-valign', 'vAlign');
+    bind('#txt-color', 'color');
+    bind('#txt-sc', 'strokeColor');
+    bind('#txt-sw', 'strokeWidth', true);
+    bind('#txt-bg-rad', 'bgRadius', true);
+    bind('#txt-bg-pad', 'bgPadding', true, true);
   }
 });
