@@ -4,14 +4,13 @@
  * - アートボード幅・高さの縦横比ロック機能
  * - 三分割グリッド＆セーフエリア / 方眼グリッド（間隔可変）
  * - ズーム・パン・カーソル連動の定規（ルーラー）表示
- * - 外部からのサイズ変更（写真フィット・アートボード切替）との自動UI同期
+ * - 下部ステータスバー常駐のワンクリック切替トグルボタン
  */
 ThumbStudio.registerPlugin({
   id: 'v2-canvas-tab',
   name: 'キャンバス',
 
   init(api) {
-    // 初期状態（未定義の場合のみセット）
     if (api.state.showSquareGrid === undefined) api.state.showSquareGrid = false;
     if (api.state.gridSize === undefined) api.state.gridSize = 50;
     if (api.state.showRuler === undefined) api.state.showRuler = true;
@@ -24,7 +23,7 @@ ThumbStudio.registerPlugin({
       stageWrap.style.position = 'relative';
     }
 
-    // 定規（ルーラー）専用の軽量オーバーレイCanvas（操作を妨げない）
+    // 定規（ルーラー）専用の軽量オーバーレイCanvas
     let rulerCanvas = document.getElementById('pixelia-ruler-overlay');
     if (!rulerCanvas) {
       rulerCanvas = document.createElement('canvas');
@@ -43,9 +42,8 @@ ThumbStudio.registerPlugin({
 
     const rCtx = rulerCanvas.getContext('2d');
     const RULER_SIZE = 22;
-    let mousePos = null; // { x, y } ビューポート左上基準のスクリーン座標
+    let mousePos = null;
 
-    // ズーム倍率に応じて見やすい主目盛り間隔を自動決定
     function pickRulerStep(zoom) {
       const candidates = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000];
       const minPx = 56;
@@ -83,11 +81,10 @@ ThumbStudio.registerPlugin({
 
       rCtx.save();
 
-      // --- 1. 上ルーラー（水平）背景 ---
+      // 上ルーラー背景
       rCtx.fillStyle = bgColor;
       rCtx.fillRect(RULER_SIZE, 0, cw - RULER_SIZE, RULER_SIZE);
 
-      // アートボード幅のハイライト
       const abLeft = Math.max(RULER_SIZE, panX);
       const abRight = Math.min(cw, panX + W * zoom);
       if (abRight > abLeft) {
@@ -95,11 +92,10 @@ ThumbStudio.registerPlugin({
         rCtx.fillRect(abLeft, 0, abRight - abLeft, RULER_SIZE);
       }
 
-      // --- 2. 左ルーラー（垂直）背景 ---
+      // 左ルーラー背景
       rCtx.fillStyle = bgColor;
       rCtx.fillRect(0, RULER_SIZE, RULER_SIZE, ch - RULER_SIZE);
 
-      // アートボード高さのハイライト
       const abTop = Math.max(RULER_SIZE, panY);
       const abBottom = Math.min(ch, panY + H * zoom);
       if (abBottom > abTop) {
@@ -107,15 +103,13 @@ ThumbStudio.registerPlugin({
         rCtx.fillRect(0, abTop, RULER_SIZE, abBottom - abTop);
       }
 
-      // --- 3. 目盛り計算 ---
       const majorStep = pickRulerStep(zoom);
-      const subDiv = (majorStep === 25 || majorStep === 250) ? 5 : 5;
-      const minorStep = majorStep / subDiv;
+      const minorStep = majorStep / 5;
 
       rCtx.font = '10px system-ui, -apple-system, sans-serif';
       rCtx.lineWidth = 1;
 
-      // 水平目盛り（上）
+      // 水平目盛り
       rCtx.save();
       rCtx.beginPath();
       rCtx.rect(RULER_SIZE, 0, cw - RULER_SIZE, RULER_SIZE);
@@ -127,7 +121,6 @@ ThumbStudio.registerPlugin({
       for (let wx = startWX; wx <= endWX; wx += minorStep) {
         const sx = Math.round(panX + wx * zoom) + 0.5;
         if (sx < RULER_SIZE || sx > cw) continue;
-
         const isMajor = Math.abs(Math.round(wx / majorStep) * majorStep - wx) < 0.001;
         rCtx.strokeStyle = isMajor ? tickMajorColor : tickMinorColor;
         rCtx.beginPath();
@@ -143,7 +136,6 @@ ThumbStudio.registerPlugin({
         }
       }
 
-      // 水平カーソル追従マーカー
       if (mousePos && mousePos.x >= RULER_SIZE && mousePos.x <= cw) {
         const mx = Math.round(mousePos.x) + 0.5;
         rCtx.strokeStyle = '#4f8cff';
@@ -154,7 +146,7 @@ ThumbStudio.registerPlugin({
       }
       rCtx.restore();
 
-      // 垂直目盛り（左）
+      // 垂直目盛り
       rCtx.save();
       rCtx.beginPath();
       rCtx.rect(0, RULER_SIZE, RULER_SIZE, ch - RULER_SIZE);
@@ -166,7 +158,6 @@ ThumbStudio.registerPlugin({
       for (let wy = startWY; wy <= endWY; wy += minorStep) {
         const sy = Math.round(panY + wy * zoom) + 0.5;
         if (sy < RULER_SIZE || sy > ch) continue;
-
         const isMajor = Math.abs(Math.round(wy / majorStep) * majorStep - wy) < 0.001;
         rCtx.strokeStyle = isMajor ? tickMajorColor : tickMinorColor;
         rCtx.beginPath();
@@ -186,7 +177,6 @@ ThumbStudio.registerPlugin({
         }
       }
 
-      // 垂直カーソル追従マーカー
       if (mousePos && mousePos.y >= RULER_SIZE && mousePos.y <= ch) {
         const my = Math.round(mousePos.y) + 0.5;
         rCtx.strokeStyle = '#4f8cff';
@@ -197,7 +187,7 @@ ThumbStudio.registerPlugin({
       }
       rCtx.restore();
 
-      // --- 4. 境界線と左上コーナー（px表記） ---
+      // 境界線と左上コーナー
       rCtx.strokeStyle = borderColor;
       rCtx.beginPath();
       rCtx.moveTo(0, RULER_SIZE + 0.5);
@@ -217,7 +207,6 @@ ThumbStudio.registerPlugin({
       rCtx.restore();
     }
 
-    // マウス移動時のみルーラーを軽量再描画
     stageWrap.addEventListener('mousemove', (e) => {
       if (!api.state.showRuler) return;
       const rect = vpCanvas.getBoundingClientRect();
@@ -231,8 +220,59 @@ ThumbStudio.registerPlugin({
     });
 
     window.addEventListener('resize', drawRulers);
-
     api._drawRulers = drawRulers;
+
+    // --- 下部ステータスバーに常駐トグルボタン（方眼・三分割・定規）を追加 ---
+    const statusBar = document.querySelector('.status-bar');
+    if (statusBar && !document.getElementById('pixelia-quick-guides')) {
+      const wrap = document.createElement('div');
+      wrap.id = 'pixelia-quick-guides';
+      wrap.className = 'status-group';
+      wrap.style.cssText = 'gap:4px;';
+      wrap.innerHTML = `
+        <button type="button" class="btn btn-sm" id="q-toggle-sqgrid" title="方眼グリッド ON/OFF" style="height:20px; padding:0 7px; font-size:10px;">
+          <i class="fa-solid fa-border-all"></i> 方眼
+        </button>
+        <button type="button" class="btn btn-sm" id="q-toggle-thirds" title="三分割グリッド＆セーフエリア ON/OFF" style="height:20px; padding:0 7px; font-size:10px;">
+          <i class="fa-solid fa-table-cells"></i> 三分割
+        </button>
+        <button type="button" class="btn btn-sm" id="q-toggle-ruler" title="定規（ルーラー） ON/OFF" style="height:20px; padding:0 7px; font-size:10px;">
+          <i class="fa-solid fa-ruler-combined"></i> 定規
+        </button>
+      `;
+      statusBar.appendChild(wrap);
+
+      const qSq = wrap.querySelector('#q-toggle-sqgrid');
+      const qTh = wrap.querySelector('#q-toggle-thirds');
+      const qRu = wrap.querySelector('#q-toggle-ruler');
+
+      api._syncQuickGuideBtns = () => {
+        qSq.classList.toggle('btn-primary', !!api.state.showSquareGrid);
+        qTh.classList.toggle('btn-primary', !!api.state.showGrid);
+        qRu.classList.toggle('btn-primary', !!api.state.showRuler);
+      };
+
+      qSq.onclick = () => {
+        api.state.showSquareGrid = !api.state.showSquareGrid;
+        if (api.syncCanvasUI) api.syncCanvasUI();
+        api._syncQuickGuideBtns();
+        api.render();
+      };
+      qTh.onclick = () => {
+        api.state.showGrid = !api.state.showGrid;
+        if (api.syncCanvasUI) api.syncCanvasUI();
+        api._syncQuickGuideBtns();
+        api.render();
+      };
+      qRu.onclick = () => {
+        api.state.showRuler = !api.state.showRuler;
+        if (api.syncCanvasUI) api.syncCanvasUI();
+        api._syncQuickGuideBtns();
+        api.render();
+      };
+
+      api._syncQuickGuideBtns();
+    }
   },
 
   renderOverlay(ctx, api) {
@@ -243,7 +283,6 @@ ThumbStudio.registerPlugin({
     // 1. 方眼グリッド描画
     if (api.state.showSquareGrid) {
       let step = Math.max(5, Number(api.state.gridSize) || 50);
-      // ズームアウト時に線が潰れないよう自動間引き
       while (step * zoom < 6 && step < 2000) {
         step *= 2;
       }
@@ -252,7 +291,7 @@ ThumbStudio.registerPlugin({
       ctx.lineWidth = 1 / zoom;
       ctx.setLineDash([]);
 
-      // 細線（マイナー）
+      // 細線
       ctx.strokeStyle = 'rgba(100, 116, 139, 0.24)';
       ctx.beginPath();
       for (let i = 1; i * step < W; i++) {
@@ -286,7 +325,7 @@ ThumbStudio.registerPlugin({
       ctx.restore();
     }
 
-    // 2. 三分割グリッド＆セーフエリア（既存）
+    // 2. 三分割グリッド＆セーフエリア
     if (api.state.showGrid) {
       ctx.save();
       ctx.strokeStyle = 'rgba(79, 140, 255, 0.55)';
@@ -307,7 +346,7 @@ ThumbStudio.registerPlugin({
       ctx.restore();
     }
 
-    // 3. 定規（ルーラー）をズーム・パンに同期して再描画
+    // 3. 定規（ルーラー）を同期再描画
     if (api._drawRulers) {
       api._drawRulers();
     }
@@ -406,6 +445,8 @@ ThumbStudio.registerPlugin({
         const gOn = !!api.state.showGrid;
         gridEl.classList.toggle('btn-primary', gOn);
         gridEl.textContent = `三分割グリッド＆セーフエリア：${gOn ? 'ON' : 'OFF'}`;
+
+        if (api._syncQuickGuideBtns) api._syncQuickGuideBtns();
       }
 
       function applyCustomSize() {
@@ -430,17 +471,13 @@ ThumbStudio.registerPlugin({
       wEl.addEventListener('input', () => {
         if (!aspectLocked) return;
         const w = Number(wEl.value);
-        if (w > 0) {
-          hEl.value = Math.max(1, Math.round(w / baseRatio));
-        }
+        if (w > 0) hEl.value = Math.max(1, Math.round(w / baseRatio));
       });
 
       hEl.addEventListener('input', () => {
         if (!aspectLocked) return;
         const h = Number(hEl.value);
-        if (h > 0) {
-          wEl.value = Math.max(1, Math.round(h * baseRatio));
-        }
+        if (h > 0) wEl.value = Math.max(1, Math.round(h * baseRatio));
       });
 
       [wEl, hEl].forEach(el => {
@@ -461,7 +498,6 @@ ThumbStudio.registerPlugin({
       });
 
       container.querySelector('#cv-apply').onclick = applyCustomSize;
-
       bgEl.addEventListener('input', () => api.setArtboard(null, null, bgEl.value));
 
       transEl.onclick = () => {
@@ -484,10 +520,8 @@ ThumbStudio.registerPlugin({
 
       gridSizeEl.addEventListener('change', () => {
         api.state.gridSize = Number(gridSizeEl.value) || 50;
-        if (!api.state.showSquareGrid) {
-          api.state.showSquareGrid = true;
-          updateGuideUI();
-        }
+        if (!api.state.showSquareGrid) api.state.showSquareGrid = true;
+        updateGuideUI();
         api.render();
       });
 
@@ -497,7 +531,6 @@ ThumbStudio.registerPlugin({
         api.render();
       };
 
-      // 外部（写真フィット・アートボード切替・Undo/Redo）からのUI同期用API
       api.syncCanvasUI = () => {
         const w = api.state.width || 500;
         const h = api.state.height || 500;
